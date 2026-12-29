@@ -1,13 +1,19 @@
 mod executor;
 
 use anyhow::Result;
+use enigo::{Enigo, Settings};
+use std::{thread, time::Duration};
 
 fn main() -> Result<()> {
-    println!("Moving mouse...");
+    let mut enigo = Enigo::new(&Settings::default())?;
 
-    executor::mouse::move_mouse(500, 300)?;
+    println!("Clicking at (500, 300) in 5 seconds...");
 
-    println!("Mouse moved successfully!");
+    thread::sleep(Duration::from_secs(5));
+
+    executor::mouse::click(&mut enigo, 500, 300)?;
+
+    println!("Clicked!");
 
     Ok(())
 }
