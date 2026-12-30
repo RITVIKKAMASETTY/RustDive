@@ -1,13 +1,15 @@
 mod agent;
 mod capture;
+mod cli;
 mod executor;
 mod inference;
 mod memory;
 mod perception;
 mod safety;
 
-use agent::task::Mode;
-use anyhow::{Result, bail};
+use agent::task::{Mode, run_task};
+use anyhow::Result;
+use cli::Command;
 use inference::groq::GroqClient;
 use std::{env, thread, time::Duration};
 
@@ -15,23 +17,20 @@ use std::{env, thread, time::Duration};
 async fn main() -> Result<()> {
     dotenvy::dotenv().ok();
 
-    let mut words: Vec<String> = env::args().skip(1).collect();
-    if words.first().is_some_and(|word| word == "--look") {
-        return look();
+    match cli::parse(env::args().skip(1))? {
+        Command::Help => {
+            println!("{}", cli::HELP);
+            Ok(())
+        }
+        Command::Look => look(),
+        Command::Run { goal, mode } => {
+            let groq = GroqClient::from_env()?;
+            run(&groq, &goal, mode).await
+        }
     }
+}
 
-    let mode = if words.first().is_some_and(|word| word == "--text-only") {
-        words.remove(0);
-        Mode::TextOnly
-    } else {
-        Mode::Vision
-    };
-
-    let goal = words.join(" ");
-    if goal.trim().is_empty() {
-        bail!("Tell me what to do, for example: cargo run -- \"Open TextEdit\"");
-    }
-
+async fn run(groq: &GroqClient, goal: &str, mode: Mode) -> Result<()> {
     println!("Goal: {goal}");
     match mode {
         Mode::Vision => {
@@ -43,9 +42,7 @@ async fn main() -> Result<()> {
     }
     println!("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
 
-    let groq = GroqClient::from_env()?;
-
-    let result = agent::task::run_task(&groq, &goal, mode).await;
+    let result = run_task(groq, goal, mode).await;
 
     println!("\nUsed {}", groq.usage());
 
