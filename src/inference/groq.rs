@@ -54,6 +54,11 @@ impl GroqClient {
         })
     }
 
+    /// The model that answers questions with or without a picture.
+    pub fn model(&self, with_picture: bool) -> &str {
+        if with_picture { &self.vision_model } else { &self.model }
+    }
+
     pub fn usage(&self) -> Usage {
         self.usage.get()
     }

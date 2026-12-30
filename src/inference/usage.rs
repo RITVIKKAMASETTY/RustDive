@@ -7,7 +7,7 @@ pub struct Usage {
     requests: u32,
     input_tokens: u64,
     output_tokens: u64,
-    time: Duration,
+    pub time: Duration,
 }
 
 impl Usage {
@@ -17,6 +17,20 @@ impl Usage {
         self.input_tokens += reply["usage"]["prompt_tokens"].as_u64().unwrap_or(0);
         self.output_tokens += reply["usage"]["completion_tokens"].as_u64().unwrap_or(0);
         self.time += time;
+    }
+
+    pub fn tokens(&self) -> u64 {
+        self.input_tokens + self.output_tokens
+    }
+
+    /// What was added after `earlier` was noted down.
+    pub fn since(&self, earlier: &Self) -> Self {
+        Self {
+            requests: self.requests - earlier.requests,
+            input_tokens: self.input_tokens - earlier.input_tokens,
+            output_tokens: self.output_tokens - earlier.output_tokens,
+            time: self.time - earlier.time,
+        }
     }
 }
 
@@ -48,6 +62,18 @@ mod tests {
             usage.to_string(),
             "2 AI requests, 2000 tokens in, 100 tokens out, 1.5s each on average"
         );
+    }
+
+    #[test]
+    fn measures_one_part() {
+        let reply = json!({ "usage": { "prompt_tokens": 1000, "completion_tokens": 50 } });
+        let mut usage = Usage::default();
+        usage.add(&reply, Duration::from_secs(1));
+        let earlier = usage;
+        usage.add(&reply, Duration::from_secs(2));
+
+        let part = usage.since(&earlier);
+        assert_eq!((part.tokens(), part.time), (1050, Duration::from_secs(2)));
     }
 
     #[test]
