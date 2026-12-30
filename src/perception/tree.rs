@@ -18,6 +18,11 @@ pub struct LiveElement {
 }
 
 impl LiveElement {
+    /// True for OCR text, which can only be checked by comparing pictures.
+    pub fn is_screen_text(&self) -> bool {
+        self.handle.is_none()
+    }
+
     /// Looks at the element again, because it may have moved or changed since the AI saw it.
     pub fn current_centre(&self) -> Result<(i32, i32)> {
         let Some(handle) = &self.handle else {

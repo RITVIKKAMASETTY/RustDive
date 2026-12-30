@@ -1,4 +1,4 @@
-use crate::safety::validate::GRID_MAX;
+use crate::{perception::element::Frame, safety::validate::GRID_MAX};
 use anyhow::{Context, Result, bail};
 use core_graphics::access::ScreenCaptureAccess;
 use image::{
@@ -65,6 +65,20 @@ impl Screenshot {
         let (width, height) = self.image.dimensions();
 
         (f64::from(width) / self.scale, f64::from(height) / self.scale)
+    }
+
+    /// Cuts out one area, given in mouse coordinates.
+    pub fn crop(&self, area: Frame) -> RgbaImage {
+        let to_pixels = |points: f64| (points * self.scale).max(0.0) as u32;
+
+        imageops::crop_imm(
+            &self.image,
+            to_pixels(area.x),
+            to_pixels(area.y),
+            to_pixels(area.width),
+            to_pixels(area.height),
+        )
+        .to_image()
     }
 
     /// Makes the image narrower if needed, adjusting the scale so clicks still land correctly.
@@ -146,6 +160,17 @@ mod tests {
         assert_eq!(small.image.dimensions(), (1280, 800));
         assert_eq!(small.mouse_size(), (1440.0, 900.0));
         assert_eq!(small.grid_to_mouse(500, 500).unwrap(), (720, 450));
+    }
+
+    #[test]
+    fn crops_using_mouse_coordinates() {
+        let shot = screenshot(200, 100, 2.0);
+        let area = Frame { x: 10.0, y: 10.0, width: 30.0, height: 20.0 };
+        assert_eq!(shot.crop(area).dimensions(), (60, 40));
+
+        // The part beyond the edge is cut off.
+        let past_edge = Frame { x: 90.0, y: 40.0, width: 30.0, height: 20.0 };
+        assert_eq!(shot.crop(past_edge).dimensions(), (20, 20));
     }
 
     #[test]

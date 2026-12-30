@@ -1,11 +1,14 @@
 use super::{keyboard, mouse};
 use crate::{
     agent::action::{Action, KeyName, ShortcutName},
-    capture::screenshot::Screenshot,
-    perception::tree::UiTree,
+    capture::{
+        diff::{Change, compare},
+        screenshot::{Screenshot, capture_screen},
+    },
+    perception::{element::Frame, tree::UiTree},
     safety::validate::validate,
 };
-use anyhow::Result;
+use anyhow::{Result, bail};
 use enigo::{Enigo, Key};
 use std::{thread, time::Duration};
 
@@ -20,7 +23,12 @@ pub fn run_action(
 
     match action {
         Action::ClickElement { id } => {
-            let (x, y) = ui.get(*id)?.current_centre()?;
+            let element = ui.get(*id)?;
+            if element.is_screen_text() {
+                check_area_unchanged(shot, element.info.frame)?;
+            }
+
+            let (x, y) = element.current_centre()?;
             mouse::click(enigo, x, y)
         }
         Action::Click { x, y } => {
@@ -52,6 +60,17 @@ pub fn run_action(
         }
         Action::Done { .. } => Ok(()),
     }
+}
+
+/// OCR text can't be looked up again, so make sure that part of the screen still looks the same.
+fn check_area_unchanged(shot: &Screenshot, area: Frame) -> Result<()> {
+    let now = capture_screen()?.shrink(shot.image.width());
+
+    if compare(&shot.crop(area), &now.crop(area)) != Change::None {
+        bail!("that part of the screen has changed since it was chosen");
+    }
+
+    Ok(())
 }
 
 fn to_enigo_key(key: KeyName) -> Key {
