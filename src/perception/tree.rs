@@ -11,15 +11,15 @@ const MAX_SCREEN_TEXT: usize = 100;
 const MAX_VALUE_LENGTH: usize = 80;
 
 /// An element's details, plus a live link for looking at it again later.
-/// Text found by OCR has no link, because it came from a picture.
+/// Text and icons found in the screenshot have no link, because they came from a picture.
 pub struct LiveElement {
     pub info: UiElement,
     handle: Option<AxElement>,
 }
 
 impl LiveElement {
-    /// True for OCR text, which can only be checked by comparing pictures.
-    pub fn is_screen_text(&self) -> bool {
+    /// True for OCR text and icons, which can only be checked by comparing pictures.
+    pub fn is_from_picture(&self) -> bool {
         self.handle.is_none()
     }
 
@@ -66,8 +66,7 @@ impl UiTree {
 
     /// Adds text found by OCR, skipping anything already in the list.
     pub fn add_screen_text(&mut self, screen_text: Vec<UiElement>) {
-        let known: Vec<&UiElement> = self.elements.iter().map(|element| &element.info).collect();
-        let extra = new_text(&known, screen_text);
+        let extra = new_text(&self.known(), screen_text);
 
         self.elements.extend(
             extra
@@ -75,6 +74,16 @@ impl UiTree {
                 .take(MAX_SCREEN_TEXT)
                 .map(|info| LiveElement { info, handle: None }),
         );
+    }
+
+    /// Adds icons found in the screenshot, which must already be free of duplicates.
+    pub fn add_icons(&mut self, icons: Vec<UiElement>) {
+        self.elements
+            .extend(icons.into_iter().map(|info| LiveElement { info, handle: None }));
+    }
+
+    pub fn known(&self) -> Vec<&UiElement> {
+        self.elements.iter().map(|element| &element.info).collect()
     }
 
     /// Finds an element by the number the AI sees, which starts at 1.
