@@ -31,7 +31,7 @@ Rules:
 - An icon that is "not described yet" shows its x and y instead, so look for it in the screenshot.
 - Element numbers change every step, so only use numbers from the current list.
 - x and y are on a 0-1000 grid: 0,0 is the top-left of the image and 1000,1000 the bottom-right.
-- Click a text field before typing into it. Text must be a single line; use press_key for enter.
+- Click a text field before typing into it, unless it already "has the cursor". Text must be a single line; use press_key for enter.
 - The new shortcut makes a new document or window in the front app.
 - Use open_app to open or switch to an app.
 - The user approves each action in a pop-up, which closes any open menu. Prefer shortcuts and

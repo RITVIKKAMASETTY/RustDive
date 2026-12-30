@@ -18,9 +18,22 @@ const MAX_PROMPT_LETTERS: usize = 3000;
 pub struct LiveElement {
     pub info: UiElement,
     handle: Option<AxElement>,
+    /// Whether typing would go here.
+    has_cursor: bool,
 }
 
 impl LiveElement {
+    /// The line for the AI, such as: [3] TextField "Search" (has the cursor)
+    fn to_line(&self, id: usize) -> String {
+        let line = self.info.to_line(id);
+
+        if self.has_cursor { line + " (has the cursor)" } else { line }
+    }
+
+    fn from_picture(info: UiElement) -> Self {
+        Self { info, handle: None, has_cursor: false }
+    }
+
     /// True for OCR text and icons, which can only be checked by comparing pictures.
     pub fn is_from_picture(&self) -> bool {
         self.handle.is_none()
@@ -78,14 +91,14 @@ impl UiTree {
             extra
                 .into_iter()
                 .take(MAX_SCREEN_TEXT)
-                .map(|info| LiveElement { info, handle: None }),
+                .map(LiveElement::from_picture),
         );
     }
 
     /// Adds icons found in the screenshot, which must already be free of duplicates.
     pub fn add_icons(&mut self, icons: Vec<UiElement>) {
         self.elements
-            .extend(icons.into_iter().map(|info| LiveElement { info, handle: None }));
+            .extend(icons.into_iter().map(LiveElement::from_picture));
     }
 
     pub fn known(&self) -> Vec<&UiElement> {
@@ -105,7 +118,7 @@ impl UiTree {
             .elements
             .iter()
             .enumerate()
-            .map(|(index, element)| element.info.to_line(index + 1))
+            .map(|(index, element)| element.to_line(index + 1))
             .collect();
         let chosen = choose(&self.known(), &lines, goal, MAX_PROMPT_LETTERS);
         if chosen.len() == lines.len() {
@@ -127,7 +140,7 @@ impl UiTree {
         self.elements
             .iter()
             .enumerate()
-            .map(|(index, element)| element.info.to_line(index + 1))
+            .map(|(index, element)| element.to_line(index + 1))
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -153,7 +166,8 @@ fn walk(window: AxElement, screen: (f64, f64)) -> Vec<LiveElement> {
         }
 
         if let Some(info) = describe(&handle).filter(|info| is_useful(info, screen)) {
-            found.push(LiveElement { info, handle: Some(handle) });
+            let has_cursor = is_text_box(&info.role) && handle.flag("AXFocused") == Some(true);
+            found.push(LiveElement { info, handle: Some(handle), has_cursor });
         }
     }
 
@@ -179,6 +193,10 @@ fn describe(handle: &AxElement) -> Option<UiElement> {
         .unwrap_or_default();
 
     Some(UiElement { role, label: shorten(&label), value, frame })
+}
+
+fn is_text_box(role: &str) -> bool {
+    matches!(role, "AXTextField" | "AXTextArea" | "AXSearchField" | "AXComboBox")
 }
 
 fn shorten(text: &str) -> String {
@@ -212,11 +230,16 @@ mod tests {
         let tree = UiTree {
             app: "Test".to_string(),
             pid: None,
-            elements: vec![LiveElement { info, handle: Some(AxElement::whole_system()) }],
+            elements: vec![LiveElement { info, handle: Some(AxElement::whole_system()), has_cursor: false }],
         };
 
         assert_eq!(tree.to_prompt(), "[1] Button \"Save\"");
         assert_eq!(tree.get(1).unwrap().info.label, "Save");
+        assert_eq!(
+            LiveElement { has_cursor: true, ..LiveElement::from_picture(tree.elements[0].info.clone()) }
+                .to_line(1),
+            "[1] Button \"Save\" (has the cursor)"
+        );
         assert!(tree.get(0).is_err());
         assert!(tree.get(2).is_err());
     }
