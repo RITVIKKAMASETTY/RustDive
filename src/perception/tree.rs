@@ -1,4 +1,4 @@
-use super::{ax::AxElement, element::UiElement, filter::is_useful, front_app::front_app};
+use super::{ax::AxElement, element::UiElement, filter::is_useful, front_app::front_app, fusion::new_text};
 use anyhow::{Context, Result, bail};
 use std::time::{Duration, Instant};
 
@@ -7,18 +7,23 @@ const MAX_DEPTH: usize = 40;
 const MAX_VISITED: usize = 3000;
 const MAX_TIME: Duration = Duration::from_secs(2);
 const MAX_KEPT: usize = 150;
+const MAX_SCREEN_TEXT: usize = 100;
 const MAX_VALUE_LENGTH: usize = 80;
 
-/// An element's details, plus the live link we can use to look at it again later.
+/// An element's details, plus a live link for looking at it again later.
+/// Text found by OCR has no link, because it came from a picture.
 pub struct LiveElement {
     pub info: UiElement,
-    handle: AxElement,
+    handle: Option<AxElement>,
 }
 
 impl LiveElement {
     /// Looks at the element again, because it may have moved or changed since the AI saw it.
     pub fn current_centre(&self) -> Result<(i32, i32)> {
-        let now = describe(&self.handle).context("the element is no longer there")?;
+        let Some(handle) = &self.handle else {
+            return Ok(self.info.frame.centre());
+        };
+        let now = describe(handle).context("the element is no longer there")?;
 
         if now.role != self.info.role || now.label != self.info.label {
             bail!("the element has changed since it was chosen");
@@ -52,6 +57,19 @@ impl UiTree {
             app: app.text("AXTitle").unwrap_or_default(),
             elements: walk(window, screen),
         })
+    }
+
+    /// Adds text found by OCR, skipping anything already in the list.
+    pub fn add_screen_text(&mut self, screen_text: Vec<UiElement>) {
+        let known: Vec<&UiElement> = self.elements.iter().map(|element| &element.info).collect();
+        let extra = new_text(&known, screen_text);
+
+        self.elements.extend(
+            extra
+                .into_iter()
+                .take(MAX_SCREEN_TEXT)
+                .map(|info| LiveElement { info, handle: None }),
+        );
     }
 
     /// Finds an element by the number the AI sees, which starts at 1.
@@ -96,7 +114,7 @@ fn walk(window: AxElement, screen: (f64, f64)) -> Vec<LiveElement> {
         }
 
         if let Some(info) = describe(&handle).filter(|info| is_useful(info, screen)) {
-            found.push(LiveElement { info, handle });
+            found.push(LiveElement { info, handle: Some(handle) });
         }
     }
 
@@ -154,7 +172,7 @@ mod tests {
         };
         let tree = UiTree {
             app: "Test".to_string(),
-            elements: vec![LiveElement { info, handle: AxElement::whole_system() }],
+            elements: vec![LiveElement { info, handle: Some(AxElement::whole_system()) }],
         };
 
         assert_eq!(tree.to_prompt(), "[1] Button \"Save\"");
