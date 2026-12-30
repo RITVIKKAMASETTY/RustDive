@@ -54,11 +54,15 @@ async fn run(groq: &GroqClient, goal: &str, mode: Mode) -> Result<()> {
     }
     println!("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
 
-    let result = run_task(groq, goal, mode).await;
+    let result = run_task(groq, goal, mode, |event| println!("{event}")).await;
+
+    if let Ok(outcome) = &result {
+        println!("\n{outcome}");
+    }
 
     println!("\nUsed {}", groq.usage());
 
-    result
+    result.map(|_| ())
 }
 
 fn look() -> Result<()> {

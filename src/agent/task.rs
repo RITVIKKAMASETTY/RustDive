@@ -1,4 +1,9 @@
-use super::{action::Action, decide::decide, observe::Observer};
+use super::{
+    action::Action,
+    decide::decide,
+    event::{Event, Outcome},
+    observe::Observer,
+};
 use crate::{
     capture::diff::{Change, compare},
     executor::run::run_action,
@@ -28,7 +33,13 @@ pub enum Mode {
 }
 
 /// Works on the goal one action at a time: look, decide, check, ask, act, repeat.
-pub async fn run_task(groq: &GroqClient, goal: &str, mode: Mode) -> Result<()> {
+/// `report` is called with everything that happens along the way.
+pub async fn run_task(
+    groq: &GroqClient,
+    goal: &str,
+    mode: Mode,
+    report: impl Fn(Event),
+) -> Result<Outcome> {
     let mut enigo = Enigo::new(&Settings::default())?;
     let mut history = History::default();
     let mut observer = Observer::default();
@@ -46,19 +57,19 @@ pub async fn run_task(groq: &GroqClient, goal: &str, mode: Mode) -> Result<()> {
         let (shot, ui) = observer.look()?;
         if let Some(before) = before_action.take() {
             let effect = describe_change(compare(&before, &shot.image));
-            println!("  Effect: {effect}");
+            report(Event::Effect(effect.to_string()));
             history.add(format!("Effect of that action: {effect}"));
         }
 
         // Decide
-        println!("\nStep {step}: thinking... ({} elements)", ui.elements.len());
+        report(Event::Thinking { step, elements: ui.elements.len() });
         let visible = (mode == Mode::Vision).then_some(&shot);
         let steps_so_far = history.to_prompt();
         let thinking = decide(groq, goal, &steps_so_far, visible, &ui);
         let decision = match unless_stopped(&enigo, thinking).await? {
             Ok(decision) => decision,
             Err(error) => {
-                println!("  Problem: {error:#}");
+                report(Event::Problem(format!("{error:#}")));
                 history.add("Your last reply could not be used. Reply with one valid JSON action.");
                 failures += 1;
                 sleep(Duration::from_secs(2)).await;
@@ -67,19 +78,21 @@ pub async fn run_task(groq: &GroqClient, goal: &str, mode: Mode) -> Result<()> {
         };
         let action = decision.action;
         let description = describe(&action, &ui);
-        println!("  Reason: {}\n  Action: {description}", decision.reason);
+        report(Event::Decided {
+            reason: decision.reason.clone(),
+            action: description.clone(),
+        });
 
         // Check
         if let Err(error) = check(&action, &ui, mode) {
-            println!("  Rejected: {error}");
+            report(Event::Rejected(error.to_string()));
             history.add(format!("{description}: rejected, {error}"));
             failures += 1;
             continue;
         }
 
-        if let Action::Done { summary } = &action {
-            println!("\nFinished: {summary}");
-            return Ok(());
+        if let Action::Done { summary } = action {
+            return Ok(Outcome::Finished(summary));
         }
 
         // Ask
@@ -87,14 +100,11 @@ pub async fn run_task(groq: &GroqClient, goal: &str, mode: Mode) -> Result<()> {
             match ask_user(&format!("{description}\n\nWhy: {}", decision.reason))? {
                 Answer::Allow => {}
                 Answer::Skip => {
-                    println!("  Skipped");
+                    report(Event::Skipped);
                     history.add(format!("{description}: the user refused this, try something else"));
                     continue;
                 }
-                Answer::Stop => {
-                    println!("\nStopped by you");
-                    return Ok(());
-                }
+                Answer::Stop => return Ok(Outcome::StoppedByUser),
             }
 
             // Let the dialog close and the app underneath get its focus back.
@@ -110,7 +120,7 @@ pub async fn run_task(groq: &GroqClient, goal: &str, mode: Mode) -> Result<()> {
                 before_action = Some(shot.image);
             }
             Err(error) => {
-                println!("  Failed: {error:#}");
+                report(Event::Failed(format!("{error:#}")));
                 history.add(format!("{description}: failed, {error}"));
                 failures += 1;
             }
