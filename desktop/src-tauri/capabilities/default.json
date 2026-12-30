@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the page may do: listen for messages and call our own commands.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
