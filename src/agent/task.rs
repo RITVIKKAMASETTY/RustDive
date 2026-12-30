@@ -9,12 +9,12 @@ use crate::{
         diff::{Change, compare},
         screenshot::Screenshot,
     },
-    inference::groq::GroqClient,
+    inference::{error::GroqError, groq::GroqClient},
     memory::history::History,
     perception::tree::UiTree,
     safety::{confirm::Answer, stop::StopButton, validate::validate},
 };
-use anyhow::{Result, bail};
+use anyhow::{Error, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -115,6 +115,7 @@ pub(super) async fn run_loop(
         // `seen_as` is text only if the AI couldn't look at the picture this time.
         let (decision, seen_as) = match world.unless_stopped(thinking).await? {
             Ok(answer) => answer,
+            Err(error) if is_final(&error) => return Err(error),
             Err(error) => {
                 report(Event::Problem(format!("{error:#}")));
                 history.add("Your last reply could not be used. Reply with one valid JSON action.");
@@ -179,6 +180,11 @@ pub(super) async fn run_loop(
     }
 
     bail!("Stopped after {MAX_STEPS} steps without finishing")
+}
+
+/// A wrong key or a used-up day won't get better by trying again.
+fn is_final(error: &Error) -> bool {
+    error.downcast_ref::<GroqError>().is_some_and(GroqError::is_final)
 }
 
 fn describe_change(change: Change) -> &'static str {

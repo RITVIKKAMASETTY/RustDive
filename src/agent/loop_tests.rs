@@ -7,7 +7,8 @@ use super::{
     world::{Brain, World},
 };
 use crate::{
-    capture::screenshot::Screenshot, perception::tree::UiTree, safety::confirm::Answer,
+    capture::screenshot::Screenshot, inference::error::GroqError, perception::tree::UiTree,
+    safety::confirm::Answer,
 };
 use anyhow::{Context, Result, bail};
 use image::{Rgba, RgbaImage};
@@ -23,6 +24,8 @@ struct Script {
     seen: RefCell<Vec<String>>,
     /// Pretends the vision model has reached its limit.
     blind: bool,
+    /// Fails every time with this, if set.
+    broken: Option<GroqError>,
 }
 
 impl Script {
@@ -31,6 +34,7 @@ impl Script {
             replies: RefCell::new(replies.iter().copied().collect()),
             seen: RefCell::default(),
             blind: false,
+            broken: None,
         }
     }
 }
@@ -46,6 +50,9 @@ impl Brain for Script {
         _: &dyn Fn(Event),
     ) -> Result<(Decision, Mode)> {
         self.seen.borrow_mut().push(history.to_string());
+        if let Some(error) = &self.broken {
+            return Err(error.clone().into());
+        }
         let action = self.replies.borrow_mut().pop_front().context("The AI is unreachable")?;
 
         // The same path as a real reply, so bad JSON fails here too.
@@ -223,6 +230,19 @@ async fn never_clicks_a_position_it_could_not_see() {
 
     assert!(mac.done.is_empty() && mac.asked == 0);
     assert!(events.iter().any(|event| matches!(event, Event::Rejected(_))));
+}
+
+#[tokio::test]
+async fn does_not_keep_asking_when_it_cannot_help() {
+    for (error, tries) in [(GroqError::BadKey, 1), (GroqError::DailyLimit(None), 1), (GroqError::Busy(None), 3)] {
+        let mut brain = Script::new(&[]);
+        brain.broken = Some(error);
+
+        let (result, _) = run(&brain, &mut PretendMac::new(|| Answer::Allow)).await;
+
+        assert!(result.is_err());
+        assert_eq!(brain.seen.borrow().len(), tries);
+    }
 }
 
 #[tokio::test]
