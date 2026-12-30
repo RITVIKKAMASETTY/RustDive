@@ -24,15 +24,15 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Look => look(),
-        Command::Run { goal, mode } => {
+        Command::Run { goal, mode, speak } => {
             let groq = GroqClient::from_env()?;
-            run(&groq, &goal, mode).await
+            run(&groq, &goal, mode, speak).await
         }
-        Command::Voice { mode } => {
+        Command::Voice { mode, speak } => {
             let groq = GroqClient::from_env()?;
 
             match voice::goal::listen_for_goal(&groq).await? {
-                Some(goal) => run(&groq, &goal, mode).await,
+                Some(goal) => run(&groq, &goal, mode, speak).await,
                 None => {
                     println!("Stopped by you");
                     Ok(())
@@ -42,7 +42,7 @@ async fn main() -> Result<()> {
     }
 }
 
-async fn run(groq: &GroqClient, goal: &str, mode: Mode) -> Result<()> {
+async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool) -> Result<()> {
     println!("Goal: {goal}");
     match mode {
         Mode::Vision => {
@@ -61,6 +61,17 @@ async fn run(groq: &GroqClient, goal: &str, mode: Mode) -> Result<()> {
     }
 
     println!("\nUsed {}", groq.usage());
+
+    if speak {
+        let words = match &result {
+            Ok(outcome) => outcome.to_string(),
+            Err(_) => "Something went wrong. Check the terminal.".to_string(),
+        };
+        // Losing the voice shouldn't hide the real result.
+        if let Err(error) = voice::speak::speak(&words) {
+            println!("{error:#}");
+        }
+    }
 
     result.map(|_| ())
 }

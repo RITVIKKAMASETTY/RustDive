@@ -7,14 +7,15 @@ pub const HELP: &str = "Usage:
   cargo run -- --look               show what the agent sees, without doing anything
 
 Options:
-  --text-only    never send screenshots, only text";
+  --text-only    never send screenshots, only text
+  --speak        say the result out loud";
 
 #[derive(Debug, PartialEq)]
 pub enum Command {
     Help,
     Look,
-    Run { goal: String, mode: Mode },
-    Voice { mode: Mode },
+    Run { goal: String, mode: Mode, speak: bool },
+    Voice { mode: Mode, speak: bool },
 }
 
 /// Reads the words typed after the program's name.
@@ -22,6 +23,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
     let mut mode = Mode::Vision;
     let mut look = false;
     let mut voice = false;
+    let mut speak = false;
     let mut goal = Vec::new();
 
     for word in words {
@@ -29,6 +31,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
             "--help" | "-h" => return Ok(Command::Help),
             "--look" => look = true,
             "--voice" => voice = true,
+            "--speak" => speak = true,
             "--text-only" => mode = Mode::TextOnly,
             // Options come first, so dashes inside the goal itself are fine.
             option if option.starts_with("--") && goal.is_empty() => {
@@ -47,13 +50,13 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
         if !goal.is_empty() {
             bail!("Either type the task or use --voice, not both");
         }
-        return Ok(Command::Voice { mode });
+        return Ok(Command::Voice { mode, speak });
     }
     if goal.is_empty() {
         bail!("Tell me what to do\n\n{HELP}");
     }
 
-    Ok(Command::Run { goal, mode })
+    Ok(Command::Run { goal, mode, speak })
 }
 
 #[cfg(test)]
@@ -66,7 +69,7 @@ mod tests {
 
     #[test]
     fn reads_a_goal_with_or_without_quotes() {
-        let expected = Command::Run { goal: "Open TextEdit".to_string(), mode: Mode::Vision };
+        let expected = Command::Run { goal: "Open TextEdit".to_string(), mode: Mode::Vision, speak: false };
 
         assert_eq!(read(&["Open TextEdit"]).unwrap(), expected);
         assert_eq!(read(&["Open", "TextEdit"]).unwrap(), expected);
@@ -78,16 +81,20 @@ mod tests {
         assert_eq!(read(&["--help"]).unwrap(), Command::Help);
         assert_eq!(
             read(&["--text-only", "Save"]).unwrap(),
-            Command::Run { goal: "Save".to_string(), mode: Mode::TextOnly }
+            Command::Run { goal: "Save".to_string(), mode: Mode::TextOnly, speak: false }
         );
     }
 
     #[test]
     fn reads_voice() {
-        assert_eq!(read(&["--voice"]).unwrap(), Command::Voice { mode: Mode::Vision });
+        assert_eq!(read(&["--voice"]).unwrap(), Command::Voice { mode: Mode::Vision, speak: false });
         assert_eq!(
             read(&["--voice", "--text-only"]).unwrap(),
-            Command::Voice { mode: Mode::TextOnly }
+            Command::Voice { mode: Mode::TextOnly, speak: false }
+        );
+        assert_eq!(
+            read(&["--voice", "--speak"]).unwrap(),
+            Command::Voice { mode: Mode::Vision, speak: true }
         );
         assert!(read(&["--voice", "Open TextEdit"]).is_err());
     }
