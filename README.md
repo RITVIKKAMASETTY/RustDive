@@ -31,6 +31,16 @@ Allow these in System Settings → Privacy & Security, then reopen the app:
 
 For the command line, allow the terminal app you use. For the desktop app, allow RustDive.
 
+### Recognising icons (optional)
+
+```bash
+./scripts/download-models.sh
+```
+
+This downloads about 660 MB: a
+[Core ML version](https://huggingface.co/1of2/omniparser-v2-coreml) of Microsoft's OmniParser v2
+(MIT licence). It needs macOS 15 or later on Apple Silicon.
+
 ## Desktop app
 
 ```bash

@@ -25,3 +25,7 @@ xcap = "0.11.0"
 
 [workspace]
 members = ["desktop/src-tauri"]
+
+# Image work is painfully slow without optimisation, even while developing.
+[profile.dev]
+opt-level = 1
