@@ -22,6 +22,19 @@ test("groups events under the step they belong to", () => {
   expect(state.steps[1]?.notes).toHaveLength(0);
 });
 
+test("knows when a pop-up is waiting for an answer", () => {
+  const asking = receive(
+    working,
+    { type: "event", data: { type: "thinking", data: { step: 1, elements: 9 } } },
+    { type: "event", data: { type: "asking" } },
+  );
+  expect(asking.steps[0]?.waiting).toBe(true);
+
+  for (const type of ["allowed", "skipped"] as const) {
+    expect(receive(asking, { type: "event", data: { type } }).steps[0]?.waiting).toBe(false);
+  }
+});
+
 test("speech fills in the task but does not start it", () => {
   const listening = update(initialState, { type: "started", status: "listening" });
   const state = receive(listening, { type: "heard", data: "Open TextEdit" });

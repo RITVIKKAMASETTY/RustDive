@@ -104,7 +104,7 @@ export function App() {
         </div>
       </form>
 
-      <History steps={state.steps} />
+      <History steps={state.steps} working={state.status === "working"} />
 
       {state.result && (
         <p className={`result ${state.result.kind}`} role="alert">

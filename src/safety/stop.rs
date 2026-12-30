@@ -36,6 +36,8 @@ pub fn check_emergency_stop(enigo: &Enigo, button: &StopButton) -> Result<()> {
     let (x, y) = mouse::position(enigo)?;
 
     if in_stop_corner(x, y) {
+        // So that everyone holding the button can tell this was the user's choice.
+        button.press();
         bail!("Emergency stop: the mouse is in the top-left corner");
     }
 

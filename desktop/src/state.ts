@@ -4,6 +4,8 @@ export type Step = {
   number: number;
   reason?: string;
   action?: string;
+  /** True while a pop-up is waiting for the user's answer. */
+  waiting?: boolean;
   notes: { kind: "info" | "bad"; text: string }[];
 };
 
@@ -74,10 +76,14 @@ function addToStep(step: Step, event: Exclude<AgentEvent, { type: "thinking" }>)
   switch (event.type) {
     case "decided":
       return { ...step, ...event.data };
+    case "asking":
+      return { ...step, waiting: true };
+    case "allowed":
+      return { ...step, waiting: false };
     case "effect":
       return note("info", `Result: ${event.data}`);
     case "skipped":
-      return note("info", "You skipped this");
+      return { ...note("info", "You skipped this"), waiting: false };
     case "rejected":
       return note("bad", `Not allowed: ${event.data}`);
     case "failed":

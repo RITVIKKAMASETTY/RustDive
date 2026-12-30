@@ -100,8 +100,9 @@ pub async fn run_task(
 
         // Ask
         if !matches!(action, Action::Wait { .. }) {
+            report(Event::Asking);
             match ask_user(&format!("{description}\n\nWhy: {}", decision.reason))? {
-                Answer::Allow => {}
+                Answer::Allow => report(Event::Allowed),
                 Answer::Skip => {
                     report(Event::Skipped);
                     history.add(format!("{description}: the user refused this, try something else"));
