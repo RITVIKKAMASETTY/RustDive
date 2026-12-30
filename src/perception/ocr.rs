@@ -1,6 +1,10 @@
 //! Reads text from an image with Apple Vision, entirely on this Mac.
 
 use super::element::{Frame, UiElement};
+use crate::capture::{
+    diff::{Change, compare},
+    screenshot::Screenshot,
+};
 use anyhow::{Result, anyhow};
 use image::{DynamicImage, ImageFormat, RgbaImage};
 use objc2::{AnyThread, rc::autoreleasepool};
@@ -38,6 +42,27 @@ impl TextLine {
                 height: self.height * screen.1,
             },
         }
+    }
+}
+
+/// Reads the screen's text, but reuses the last result while the screen stays the same.
+#[derive(Default)]
+pub struct ScreenReader {
+    last: Option<(RgbaImage, Vec<TextLine>)>,
+}
+
+impl ScreenReader {
+    pub fn read(&mut self, shot: &Screenshot) -> Result<Vec<UiElement>> {
+        let lines = match self.last.take() {
+            Some((image, lines)) if compare(&image, &shot.image) == Change::None => lines,
+            _ => read_text(&shot.image)?,
+        };
+
+        let screen = shot.mouse_size();
+        let elements = lines.iter().map(|line| line.to_element(screen)).collect();
+        self.last = Some((shot.image.clone(), lines));
+
+        Ok(elements)
     }
 }
 
@@ -128,6 +153,18 @@ mod tests {
 
         assert_eq!(element.label, "Settings");
         assert_eq!(element.frame.centre(), (792, 234));
+    }
+
+    #[test]
+    fn the_reader_notices_a_new_screen() {
+        let mut reader = ScreenReader::default();
+        let text = Screenshot { image: fixture(), scale: 1.0 };
+        let blank = Screenshot { image: RgbaImage::new(600, 300), scale: 1.0 };
+
+        let first = reader.read(&text).unwrap();
+        assert_eq!(first.len(), 2);
+        assert_eq!(reader.read(&text).unwrap(), first);
+        assert!(reader.read(&blank).unwrap().is_empty());
     }
 
     #[test]

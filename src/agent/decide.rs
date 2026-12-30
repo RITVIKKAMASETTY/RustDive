@@ -6,7 +6,7 @@ use anyhow::Result;
 
 const SYSTEM_PROMPT: &str = r#"You control a Mac to complete the user's goal.
 You are given the goal, what has happened so far, the front app, a numbered list of elements
-in its window, and a screenshot of the current screen.
+in its window and text on the screen, and a screenshot of the current screen.
 
 Reply with JSON only, containing exactly ONE next action:
 {"reason": "short explanation", "action": {...}}
@@ -25,6 +25,7 @@ Allowed actions:
 
 Rules:
 - Prefer click_element when the target is in the list. Use x and y only when it is not.
+- ScreenText elements were read from the picture, so they may contain small spelling mistakes.
 - Element numbers change every step, so only use numbers from the current list.
 - x and y are on a 0-1000 grid: 0,0 is the top-left of the image and 1000,1000 the bottom-right.
 - Click a text field before typing into it. Text must be a single line; use press_key for enter.

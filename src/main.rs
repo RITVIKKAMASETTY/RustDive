@@ -31,10 +31,10 @@ async fn main() -> Result<()> {
     println!("Goal: {goal}");
     match mode {
         Mode::Vision => {
-            println!("Each step sends a screenshot of your main screen and the front window's text to Groq.");
+            println!("Each step sends a screenshot of your main screen and the text on it to Groq.");
         }
         Mode::TextOnly => {
-            println!("Each step sends the front window's text to Groq, but no screenshots.");
+            println!("Each step sends the text on your main screen to Groq, but no screenshots.");
         }
     }
     println!("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
