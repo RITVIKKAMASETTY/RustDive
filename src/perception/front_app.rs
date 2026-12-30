@@ -1,9 +1,26 @@
 use super::ax::AxElement;
 use anyhow::{Context, Result};
+use std::{thread, time::Duration};
 use xcap::Window;
 
+const TRIES: u32 = 4;
+const BETWEEN_TRIES: Duration = Duration::from_millis(100);
+
 /// Finds the app that is currently receiving keyboard input.
+///
+/// While switching apps there is a moment when none is in front, so this tries a few times.
 pub fn front_app() -> Result<AxElement> {
+    for _ in 1..TRIES {
+        if let Ok(app) = find_front_app() {
+            return Ok(app);
+        }
+        thread::sleep(BETWEEN_TRIES);
+    }
+
+    find_front_app()
+}
+
+fn find_front_app() -> Result<AxElement> {
     if let Some(app) = AxElement::whole_system().element("AXFocusedApplication") {
         return Ok(app);
     }
