@@ -1,0 +1,79 @@
+# RustDive
+
+An AI agent for macOS, written in Rust. Give it a task by typing or speaking. It looks at your
+screen, decides what to do, and uses the mouse and keyboard, asking you before each action.
+
+> **Early prototype.** The parts are tested separately, but the whole agent has had little real use.
+
+## How it works
+
+```
+look → decide → check → ask you → act → repeat
+```
+
+- **Look:** a screenshot, the front window's buttons and fields (Accessibility API), and any other
+  text on the screen (Apple Vision OCR). This happens on your Mac.
+- **Decide:** a model on Groq picks one action from a fixed list.
+- **Check and ask:** actions outside the limits are refused, and you approve the rest.
+- **Act:** the mouse or keyboard does it, after checking the target hasn't changed.
+
+## Set up
+
+You need a Mac, [Rust](https://rustup.rs), Node.js and a [Groq API key](https://console.groq.com/keys).
+
+Allow these in System Settings → Privacy & Security, then reopen the app:
+
+| Permission | Why |
+|---|---|
+| Accessibility | To use the mouse and keyboard and read buttons |
+| Screen & System Audio Recording | To see your windows |
+| Microphone | Only for spoken tasks |
+
+For the command line, allow the terminal app you use. For the desktop app, allow RustDive.
+
+## Desktop app
+
+```bash
+cd desktop
+npm install
+npx tauri dev      # run while developing
+npx tauri build    # make target/release/bundle/macos/RustDive.app
+```
+
+Enter your Groq key in the window. It's kept in the macOS Keychain.
+
+## Command line
+
+Put your key in a file named `.env`:
+
+```
+GROQ_API_KEY=your_key
+```
+
+```bash
+cargo run --release -- "Open TextEdit"
+cargo run --release -- --voice --speak    # say the task, hear the result
+cargo run --release -- --text-only "..."  # never send screenshots
+cargo run --release -- --look             # show what the agent sees, without doing anything
+```
+
+Optional settings: `GROQ_MODEL`, `GROQ_VISION_MODEL`, `GROQ_SPEECH_MODEL`.
+
+## Stopping it
+
+Choose **Stop** in a pop-up, push the mouse into the top-left corner, press Ctrl+C in the terminal,
+or press Stop in the desktop app. It also stops after 15 steps or 3 failures in a row.
+
+## Privacy
+
+- Each step sends Groq the text on your main screen and, unless you turn it off, a screenshot.
+- Common API key formats and card numbers are hidden in the text. **Screenshots are not censored.**
+- Password fields marked as secure are never read.
+- Recordings are sent to Groq to be turned into text, and are never saved to disk.
+
+## Tests
+
+```bash
+cargo test --workspace
+cd desktop && npm test
+```
