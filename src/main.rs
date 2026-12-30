@@ -7,11 +7,17 @@ use rustdive::{
         observe::print_view,
         task::{Mode, run_task},
     },
+    bench::{
+        record::{self, RESULTS_FILE},
+        report::to_table,
+        run::run_once,
+        task::{load_tasks, new_code},
+    },
     inference::groq::GroqClient,
     safety::stop::StopButton,
     voice::{goal::listen_for_goal, speak::speak as say},
 };
-use std::{env, process, thread, time::Duration};
+use std::{env, io, path::Path, process, thread, time::Duration};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -23,6 +29,11 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Look => look(),
+        Command::Report => {
+            println!("{}", to_table(&record::load(Path::new(RESULTS_FILE))?));
+            Ok(())
+        }
+        Command::Bench { task, mode } => bench(task.as_deref(), mode).await,
         Command::Run { goal, mode, speak } => {
             let groq = GroqClient::from_env()?;
             run(&groq, &goal, mode, speak).await
@@ -43,15 +54,7 @@ async fn main() -> Result<()> {
 
 async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool) -> Result<()> {
     println!("Goal: {goal}");
-    match mode {
-        Mode::Vision => {
-            println!("Each step sends a screenshot of your main screen and the text on it to Groq.");
-        }
-        Mode::TextOnly => {
-            println!("Each step sends the text on your main screen to Groq, but no screenshots.");
-        }
-    }
-    println!("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
+    explain(mode);
 
     let stop = StopButton::default();
     tokio::spawn(stop_on_ctrl_c(stop.clone()));
@@ -76,6 +79,56 @@ async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool) -> Result<(
     }
 
     result.map(|_| ())
+}
+
+/// Says what will be sent to Groq, and how to stop.
+fn explain(mode: Mode) {
+    match mode {
+        Mode::Vision => {
+            println!("Each step sends a screenshot of your main screen and the text on it to Groq.");
+        }
+        Mode::TextOnly => {
+            println!("Each step sends the text on your main screen to Groq, but no screenshots.");
+        }
+    }
+    println!("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
+}
+
+/// Runs benchmark tasks one after another. The user still approves every action.
+async fn bench(name: Option<&str>, mode: Mode) -> Result<()> {
+    let tasks = load_tasks(name)?;
+    let groq = GroqClient::from_env()?;
+    let results = Path::new(RESULTS_FILE);
+
+    explain(mode);
+    println!("Allow every sensible action. The time you take to answer isn't counted.");
+
+    let stop = StopButton::default();
+    tokio::spawn(stop_on_ctrl_c(stop.clone()));
+
+    for task in tasks {
+        let task = task.with_code(new_code());
+        println!("\n=== {} ===\nFirst: {}\nGoal:  {}", task.name, task.prepare, task.goal);
+        println!("Press Enter here to start, or type q and Enter to finish.");
+
+        let mut answer = String::new();
+        // Reading nothing at all means the input was closed, so there's nobody to ask.
+        let closed = io::stdin().read_line(&mut answer)? == 0;
+        if closed || answer.trim() == "q" || stop.is_pressed() {
+            break;
+        }
+
+        let Some(record) = run_once(&groq, &task, mode, &stop, |event| println!("{event}")).await? else {
+            println!("\nStopped by you, so this run wasn't saved");
+            break;
+        };
+        record::save(&record, results)?;
+        println!("\n{} in {:.1}s", if record.passed { "Passed" } else { "Not passed" }, record.seconds);
+    }
+
+    println!("\n{}", to_table(&record::load(results)?));
+
+    Ok(())
 }
 
 /// The first Ctrl+C stops the task tidily. A second one ends the program at once.

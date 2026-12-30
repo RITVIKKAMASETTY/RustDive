@@ -4,6 +4,9 @@ use anyhow::{Result, bail};
 pub const HELP: &str = "Usage:
   cargo run -- \"Open TextEdit\"      do a task
   cargo run -- --voice              say a task out loud
+  cargo run -- --bench              measure the agent on every benchmark task
+  cargo run -- --bench open-app     measure it on one task
+  cargo run -- --report             show the results so far
   cargo run -- --look               show what the agent sees, without doing anything
 
 Options:
@@ -16,6 +19,8 @@ pub enum Command {
     Look,
     Run { goal: String, mode: Mode, speak: bool },
     Voice { mode: Mode, speak: bool },
+    Bench { task: Option<String>, mode: Mode },
+    Report,
 }
 
 /// Reads the words typed after the program's name.
@@ -23,6 +28,8 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
     let mut mode = Mode::Vision;
     let mut look = false;
     let mut voice = false;
+    let mut bench = false;
+    let mut report = false;
     let mut speak = false;
     let mut goal = Vec::new();
 
@@ -30,6 +37,8 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
         match word.as_str() {
             "--help" | "-h" => return Ok(Command::Help),
             "--look" => look = true,
+            "--bench" => bench = true,
+            "--report" => report = true,
             "--voice" => voice = true,
             "--speak" => speak = true,
             "--text-only" => mode = Mode::TextOnly,
@@ -44,8 +53,17 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
     if look {
         return Ok(Command::Look);
     }
+    if report {
+        return Ok(Command::Report);
+    }
 
     let goal = goal.join(" ").trim().to_string();
+    if bench {
+        if voice || speak {
+            bail!("--bench can't be used with --voice or --speak");
+        }
+        return Ok(Command::Bench { task: (!goal.is_empty()).then_some(goal), mode });
+    }
     if voice {
         if !goal.is_empty() {
             bail!("Either type the task or use --voice, not both");
@@ -97,6 +115,17 @@ mod tests {
             Command::Voice { mode: Mode::Vision, speak: true }
         );
         assert!(read(&["--voice", "Open TextEdit"]).is_err());
+    }
+
+    #[test]
+    fn reads_benchmarks() {
+        assert_eq!(read(&["--report"]).unwrap(), Command::Report);
+        assert_eq!(read(&["--bench"]).unwrap(), Command::Bench { task: None, mode: Mode::Vision });
+        assert_eq!(
+            read(&["--bench", "--text-only", "open-app"]).unwrap(),
+            Command::Bench { task: Some("open-app".to_string()), mode: Mode::TextOnly }
+        );
+        assert!(read(&["--bench", "--voice"]).is_err());
     }
 
     #[test]

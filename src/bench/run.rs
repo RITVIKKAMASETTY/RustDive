@@ -7,7 +7,7 @@ use crate::{
     inference::groq::GroqClient,
     safety::stop::StopButton,
 };
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::{cell::RefCell, time::Instant};
 
 /// Lets the agent do one task, then checks the result. Returns `None` if the user stopped it,
@@ -31,10 +31,15 @@ pub async fn run_once(
     .await;
 
     let total = started.elapsed();
+    let counter = counter.into_inner();
     let claimed = match result {
         Ok(Outcome::StoppedByUser) => return Ok(None),
         Err(_) if stop.is_pressed() => return Ok(None),
         Ok(Outcome::Finished(_)) => true,
+        // A wrong key, no internet or a missing permission isn't the agent's fault.
+        Err(error) if counter.counts.problems == counter.counts.steps => {
+            return Err(error).context("The agent never got going, so nothing was saved");
+        }
         // Giving up is a result too: the task wasn't done.
         Err(error) => {
             println!("  Gave up: {error:#}");
@@ -42,7 +47,6 @@ pub async fn run_once(
         }
     };
 
-    let counter = counter.into_inner();
     let usage = groq.usage().since(&usage_before);
 
     Ok(Some(Record {

@@ -67,6 +67,18 @@ cargo run --release -- --text-only "..."  # never send screenshots
 cargo run --release -- --look             # show what the agent sees, without doing anything
 ```
 
+### Benchmarks
+
+```bash
+cargo run --release -- --bench               # every task in benchmarks/tasks.json
+cargo run --release -- --bench --text-only   # the same, without screenshots
+cargo run --release -- --report              # compare the results so far
+```
+
+You still approve each action, but your thinking time isn't counted. A task only passes if the app's
+own window shows the right result, whatever the AI claims. Results stay on your Mac, in
+`benchmarks/results.jsonl`, and hold numbers and names only.
+
 Optional settings: `GROQ_MODEL`, `GROQ_VISION_MODEL`, `GROQ_SPEECH_MODEL`.
 
 ## Stopping it
