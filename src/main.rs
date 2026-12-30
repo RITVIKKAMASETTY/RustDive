@@ -1,30 +1,18 @@
 mod capture;
 mod executor;
+mod inference;
 
-use anyhow::{Context, Result};
-use std::{fs, time::Duration};
+use anyhow::Result;
 
-fn main() -> Result<()> {
-    let mut latest = None;
+#[tokio::main]
+async fn main() -> Result<()> {
+    dotenvy::dotenv().ok();
 
-    capture::continuous::capture_frames(10, Duration::from_millis(500), |number, shot, took| {
-        let megabytes = shot.image.as_raw().len() as f64 / 1_000_000.0;
-        println!("Frame {number}: {} ms, {megabytes:.1} MB", took.as_millis());
+    println!("Asking Groq...");
 
-        latest = Some(shot);
+    let answer = inference::groq::ask_groq("Explain Rust in one sentence.").await?;
 
-        Ok(())
-    })?;
-
-    let shot = latest.context("No frames were captured")?;
-
-    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/screenshots");
-    fs::create_dir_all(folder)?;
-
-    let path = format!("{folder}/screenshot.png");
-    shot.image.save(&path)?;
-
-    println!("Saved the last frame to {path}");
+    println!("{answer}");
 
     Ok(())
 }
