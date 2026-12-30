@@ -1,10 +1,13 @@
-use super::usage::Usage;
+use super::{
+    error::{GroqError, MAX_WAIT},
+    usage::Usage,
+};
 use anyhow::{Context, Result, bail};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use reqwest::{
-    Response, StatusCode,
+    Response,
     header::RETRY_AFTER,
     multipart::{Form, Part},
 };
@@ -23,7 +26,6 @@ const DEFAULT_VISION_MODEL: &str = "qwen/qwen3.8-27b";
 const DEFAULT_SPEECH_MODEL: &str = "whisper-large-v3-turbo";
 
 const MAX_TRIES: u32 = 3;
-const MAX_WAIT: Duration = Duration::from_secs(30);
 
 /// Holds one HTTP client so every request can reuse the same connection.
 pub struct GroqClient {
@@ -160,8 +162,7 @@ impl GroqClient {
 
     async fn send(&self, body: Value) -> Result<String> {
         let started = Instant::now();
-        let response = self.post_with_retries(&body).await?;
-        let answer = read_reply(response).await?;
+        let answer = self.post_with_retries(&body).await?;
 
         let mut usage = self.usage.get();
         usage.add(&answer, started.elapsed());
@@ -174,7 +175,7 @@ impl GroqClient {
         Ok(content.to_string())
     }
 
-    async fn post_with_retries(&self, body: &Value) -> Result<Response> {
+    async fn post_with_retries(&self, body: &Value) -> Result<Value> {
         let mut attempt = 1;
 
         loop {
@@ -187,52 +188,44 @@ impl GroqClient {
                 .await
                 .context("Could not reach Groq")?;
 
-            let status = response.status();
-            if attempt == MAX_TRIES || !is_temporary(status) {
-                return Ok(response);
-            }
-
-            let retry_after = response
-                .headers()
-                .get(RETRY_AFTER)
-                .and_then(|value| value.to_str().ok());
-            let Some(wait) = wait_time(retry_after, attempt) else {
-                return Ok(response);
+            let error = match read_reply(response).await {
+                Ok(reply) => return Ok(reply),
+                Err(error) => error,
+            };
+            let wait = error.downcast_ref().and_then(|error| wait_time(error, attempt));
+            let Some(wait) = wait.filter(|_| attempt < MAX_TRIES) else {
+                return Err(error);
             };
 
-            eprintln!("  Groq is busy ({status}), trying again in {:.1}s", wait.as_secs_f64());
+            eprintln!("  {error}. Trying again in {:.0}s", wait.as_secs_f64().ceil());
             sleep(wait).await;
             attempt += 1;
         }
     }
 }
 
-/// Reads the JSON Groq sent back, or its explanation of what went wrong.
+/// Reads the JSON Groq sent back, or why it refused.
 async fn read_reply(response: Response) -> Result<Value> {
     let status = response.status();
+    let retry_after = response.headers().get(RETRY_AFTER).cloned();
     let body = response.text().await?;
 
     if !status.is_success() {
-        bail!("Groq returned {status}: {body}");
+        let retry_after = retry_after.as_ref().and_then(|value| value.to_str().ok());
+        return Err(GroqError::new(status, retry_after, &body).into());
     }
 
     Ok(serde_json::from_str(&body)?)
 }
 
-/// Being too fast or a problem on Groq's side can fix itself. A wrong key can't.
-fn is_temporary(status: StatusCode) -> bool {
-    status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
-}
-
-/// Uses the wait Groq asks for, or else 1s, 2s, 4s. `None` means it's too long to be worth it.
-fn wait_time(retry_after: Option<&str>, attempt: u32) -> Option<Duration> {
-    let asked = retry_after
-        .and_then(|seconds| seconds.trim().parse::<f64>().ok())
-        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok());
-
-    let wait = asked.unwrap_or(Duration::from_secs(1 << (attempt - 1)));
-
-    (wait <= MAX_WAIT).then_some(wait)
+/// Uses the wait Groq asks for, or else 1s, 2s, 4s. `None` means waiting won't help.
+fn wait_time(error: &GroqError, attempt: u32) -> Option<Duration> {
+    match error {
+        GroqError::Busy(asked) => {
+            Some(asked.unwrap_or(Duration::from_secs(1 << (attempt - 1))).min(MAX_WAIT))
+        }
+        _ => None,
+    }
 }
 
 fn parse_json<T: DeserializeOwned>(answer: &str) -> Result<T> {
@@ -253,19 +246,13 @@ mod tests {
     }
 
     #[test]
-    fn only_retries_temporary_problems() {
-        assert!(is_temporary(StatusCode::TOO_MANY_REQUESTS));
-        assert!(is_temporary(StatusCode::SERVICE_UNAVAILABLE));
-        assert!(!is_temporary(StatusCode::UNAUTHORIZED));
-        assert!(!is_temporary(StatusCode::OK));
-    }
+    fn waits_as_long_as_groq_asks() {
+        let asked = GroqError::Busy(Some(Duration::from_secs(48)));
 
-    #[test]
-    fn waits_as_long_as_groq_asks_within_reason() {
-        assert_eq!(wait_time(Some("7"), 1), Some(Duration::from_secs(7)));
-        assert_eq!(wait_time(None, 1), Some(Duration::from_secs(1)));
-        assert_eq!(wait_time(Some("soon"), 3), Some(Duration::from_secs(4)));
-        assert_eq!(wait_time(Some("3600"), 1), None);
+        assert_eq!(wait_time(&asked, 1), Some(Duration::from_secs(48)));
+        assert_eq!(wait_time(&GroqError::Busy(None), 3), Some(Duration::from_secs(4)));
+        assert_eq!(wait_time(&GroqError::BadKey, 1), None);
+        assert_eq!(wait_time(&GroqError::DailyLimit(None), 1), None);
     }
 
     #[test]
