@@ -136,7 +136,10 @@ async fn bench(name: Option<&str>, mode: Mode) -> Result<()> {
             break;
         };
         record::save(&record, results)?;
-        println!("\n{} in {:.1}s", if record.passed { "Passed" } else { "Not passed" }, record.seconds);
+        match &record.problem {
+            None => println!("\nPassed in {:.1}s", record.seconds),
+            Some(problem) => println!("\nNot passed: {problem}"),
+        }
     }
 
     println!("\n{}\n\n{}", to_table(&record::load(results)?), groq.allowance());

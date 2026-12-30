@@ -3,8 +3,9 @@ use anyhow::{Context, Result};
 use std::{thread, time::Duration};
 use xcap::Window;
 
-const TRIES: u32 = 4;
-const BETWEEN_TRIES: Duration = Duration::from_millis(100);
+/// Sliding to or from a full-screen app takes about a second.
+const TRIES: u32 = 11;
+const BETWEEN_TRIES: Duration = Duration::from_millis(200);
 
 /// Finds the app that is currently receiving keyboard input.
 ///

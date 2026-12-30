@@ -1,5 +1,5 @@
 use super::{
-    check::is_done,
+    check::find_problem,
     counter::{Counter, Counts},
     record::Record,
     task::Task,
@@ -51,13 +51,15 @@ pub async fn run_once(
         }
     };
 
+    let problem = find_problem(&task.check);
     let usage = groq.usage().since(&usage_before);
 
     Ok(Some(Record {
         task: task.name.clone(),
         mode,
         model: groq.model(mode == Mode::Vision).to_string(),
-        passed: is_done(&task.check)?,
+        passed: problem.is_none(),
+        problem,
         claimed,
         seconds: total.saturating_sub(counter.waited).as_secs_f64(),
         ai_seconds: usage.time.as_secs_f64(),

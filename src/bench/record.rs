@@ -10,7 +10,7 @@ use std::{
 
 pub const RESULTS_FILE: &str = "benchmarks/results.jsonl";
 
-/// The result of one run. Only numbers and names, never anything read from the screen.
+/// The result of one run. Only numbers and names, never the text on the screen.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Record {
     pub task: String,
@@ -18,6 +18,9 @@ pub struct Record {
     pub model: String,
     /// Whether our own check says it was done.
     pub passed: bool,
+    /// What our check found wrong. Names the app and the text it looked for, nothing else.
+    #[serde(default)]
+    pub problem: Option<String>,
     /// Whether the AI said it was done.
     pub claimed: bool,
     /// Without the time spent waiting for the user or for Groq's limits.
@@ -67,6 +70,7 @@ pub fn example(task: &str, mode: Mode, passed: bool, seconds: f64) -> Record {
         mode,
         model: "test-model".to_string(),
         passed,
+        problem: (!passed).then(|| "TextEdit should be in front, but Safari is".to_string()),
         claimed: true,
         seconds,
         ai_seconds: seconds / 2.0,
