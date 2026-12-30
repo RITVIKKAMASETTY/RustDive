@@ -1,13 +1,18 @@
-use super::{check::is_done, counter::Counter, record::Record, task::Task};
+use super::{
+    check::is_done,
+    counter::{Counter, Counts},
+    record::Record,
+    task::Task,
+};
 use crate::{
     agent::{
         event::{Event, Outcome},
-        task::{Mode, run_task},
+        task::{Mode, is_final, run_task},
     },
     inference::groq::GroqClient,
     safety::stop::StopButton,
 };
-use anyhow::{Context, Result};
+use anyhow::{Context, Error, Result};
 use std::{cell::RefCell, time::Instant};
 
 /// Lets the agent do one task, then checks the result. Returns `None` if the user stopped it,
@@ -36,9 +41,8 @@ pub async fn run_once(
         Ok(Outcome::StoppedByUser) => return Ok(None),
         Err(_) if stop.is_pressed() => return Ok(None),
         Ok(Outcome::Finished(_)) => true,
-        // A wrong key, no internet or a missing permission isn't the agent's fault.
-        Err(error) if counter.counts.problems == counter.counts.steps => {
-            return Err(error).context("The agent never got going, so nothing was saved");
+        Err(error) if is_not_its_fault(&error, &counter.counts) => {
+            return Err(error).context("This says nothing about the agent, so it wasn't saved");
         }
         // Giving up is a result too: the task wasn't done.
         Err(error) => {
@@ -60,4 +64,26 @@ pub async fn run_once(
         tokens: usage.tokens(),
         counts: counter.counts,
     }))
+}
+
+/// A wrong key, a used-up day, no internet or a missing permission would stop any agent.
+fn is_not_its_fault(error: &Error, counts: &Counts) -> bool {
+    is_final(error) || counts.problems == counts.steps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::inference::error::GroqError;
+    use anyhow::anyhow;
+
+    #[test]
+    fn only_the_agents_own_failures_count() {
+        let counts = |steps, problems| Counts { steps, problems, ..Counts::default() };
+
+        assert!(is_not_its_fault(&GroqError::DailyLimit(None).into(), &counts(4, 0)));
+        assert!(is_not_its_fault(&anyhow!("No permission"), &counts(0, 0)));
+        assert!(is_not_its_fault(&anyhow!("No internet"), &counts(3, 3)));
+        assert!(!is_not_its_fault(&anyhow!("Stopped after 15 steps"), &counts(15, 0)));
+    }
 }

@@ -14,6 +14,9 @@ pub struct Counts {
     pub failed: u32,
     /// Times the AI couldn't be reached or made no sense.
     pub problems: u32,
+    /// Steps in vision mode that had to do without the picture.
+    #[serde(default)]
+    pub blind: u32,
 }
 
 /// Counts events as they happen, and how long was spent waiting for the user or for Groq's limits.
@@ -40,7 +43,8 @@ impl Counter {
                 self.counts.skipped += 1;
                 self.stop_waiting(now);
             }
-            Event::WithoutPicture | Event::Decided { .. } | Event::Effect(_) => {}
+            Event::WithoutPicture => self.counts.blind += 1,
+            Event::Decided { .. } | Event::Effect(_) => {}
         }
     }
 

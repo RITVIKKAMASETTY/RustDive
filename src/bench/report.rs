@@ -36,6 +36,10 @@ pub fn to_table(records: &[Record]) -> String {
     let passed = records.iter().filter(|run| run.passed).count();
     let wrong = records.iter().filter(|run| run.claimed && !run.passed).count();
     table += &format!("\n{passed} of {} runs passed.", records.len());
+    let blind = records.iter().filter(|run| run.counts.blind > 0).count();
+    if blind > 0 {
+        table += &format!(" {blind} vision runs had steps without the picture, because of Groq's limits.");
+    }
     if wrong > 0 {
         table += &format!(" In {wrong}, the AI said it was done but it wasn't.");
     }

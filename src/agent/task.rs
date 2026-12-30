@@ -184,7 +184,7 @@ pub(super) async fn run_loop(
 }
 
 /// A wrong key or a used-up day won't get better by trying again.
-fn is_final(error: &Error) -> bool {
+pub(crate) fn is_final(error: &Error) -> bool {
     error.downcast_ref::<GroqError>().is_some_and(GroqError::is_final)
 }
 
