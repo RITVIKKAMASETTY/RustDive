@@ -6,3 +6,4 @@ pub mod fusion;
 pub mod icons;
 pub mod ocr;
 pub mod tree;
+pub mod wake;

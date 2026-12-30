@@ -62,6 +62,26 @@ impl AxElement {
         value.downcast_ref::<CFBoolean>().map(|flag| flag.as_bool())
     }
 
+    /// Changes a setting. Returns whether the app says it worked.
+    pub fn set_flag(&self, name: &str, on: bool) -> bool {
+        // SAFETY: the element is valid, and a CFBoolean is what these settings hold.
+        let error = unsafe {
+            self.0
+                .set_attribute_value(&CFString::from_str(name), CFBoolean::new(on))
+        };
+
+        error == AXError::Success
+    }
+
+    /// The number macOS gives the running program this belongs to.
+    pub fn pid(&self) -> Option<i32> {
+        let mut pid = 0;
+        // SAFETY: `pid` is a valid place for macOS to write the result.
+        let error = unsafe { self.0.pid(NonNull::from(&mut pid)) };
+
+        (error == AXError::Success).then_some(pid)
+    }
+
     pub fn element(&self, name: &str) -> Option<AxElement> {
         let element = self.attribute(name)?.downcast::<AXUIElement>().ok()?;
 

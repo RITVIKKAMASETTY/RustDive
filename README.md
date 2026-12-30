@@ -11,8 +11,8 @@ screen, decides what to do, and uses the mouse and keyboard, asking you before e
 look → decide → check → ask you → act → repeat
 ```
 
-- **Look:** a screenshot, the front window's buttons and fields (Accessibility API), and any other
-  text on the screen (Apple Vision OCR). This happens on your Mac.
+- **Look:** a screenshot, the front window's buttons and fields (Accessibility API; apps that hide
+  them are asked to share them while the agent runs), and any other text on the screen (Apple Vision OCR). This happens on your Mac.
 - **Decide:** a model on Groq picks one action from a fixed list.
 - **Check and ask:** actions outside the limits are refused, and you approve the rest.
 - **Act:** the mouse or keyboard does it, after checking the target hasn't changed.

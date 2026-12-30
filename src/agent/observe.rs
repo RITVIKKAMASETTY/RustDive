@@ -1,11 +1,14 @@
 use super::timing::Timings;
 use crate::{
     capture::screenshot::{Screenshot, capture_screen},
-    perception::{element::UiElement, icons::reader::IconReader, ocr::ScreenReader, tree::UiTree},
+    perception::{element::UiElement, icons::reader::IconReader, ocr::ScreenReader, tree::UiTree, wake::Waker},
 };
 use anyhow::Result;
+use std::{thread, time::Duration};
 
 const IMAGE_WIDTH: u32 = 1280;
+/// Fewer than this suggests the app is keeping its elements to itself.
+const FEW_ELEMENTS: usize = 5;
 
 /// Combines everything the agent can see: the picture, the front window's elements, OCR text
 /// and, if the models are downloaded, icons.
@@ -13,6 +16,7 @@ const IMAGE_WIDTH: u32 = 1280;
 pub struct Observer {
     reader: ScreenReader,
     icons: Icons,
+    waker: Waker,
     /// How long the last look took.
     pub timings: Timings,
 }
@@ -57,7 +61,7 @@ impl Observer {
             Vec::new()
         });
 
-        let ui = timings.measure("Accessibility", || UiTree::read(full_size.mouse_size()));
+        let ui = timings.measure("Accessibility", || self.read_elements(full_size.mouse_size()));
         let mut ui = ui.unwrap_or_else(|error| {
             eprintln!("  Could not read the window's elements: {error:#}");
             UiTree::default()
@@ -74,6 +78,23 @@ impl Observer {
         self.timings = timings;
 
         Ok((full_size.shrink(IMAGE_WIDTH), ui))
+    }
+
+    fn read_elements(&mut self, screen: (f64, f64)) -> Result<UiTree> {
+        let mut ui = UiTree::read(screen)?;
+
+        if ui.elements.len() < FEW_ELEMENTS && self.waker.wake_front_app()? {
+            // The app needs a moment to build its list.
+            for _ in 0..10 {
+                thread::sleep(Duration::from_millis(200));
+                ui = UiTree::read(screen)?;
+                if ui.elements.len() >= FEW_ELEMENTS {
+                    break;
+                }
+            }
+        }
+
+        Ok(ui)
     }
 }
 
