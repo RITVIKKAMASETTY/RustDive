@@ -3,7 +3,19 @@ use crate::{
     inference::groq::GroqClient,
     safety::confirm::{Answer, ask_user},
 };
-use anyhow::Result;
+use anyhow::{Result, bail};
+
+/// Listens once and returns what was said, without checking it.
+pub async fn listen_once(groq: &GroqClient) -> Result<String> {
+    let recording = record_speech()?;
+    let text = groq.transcribe(recording.to_wav()?).await?;
+
+    if !has_words(&text) {
+        bail!("I couldn't make out any words");
+    }
+
+    Ok(text)
+}
 
 /// Listens for a goal and checks it was heard correctly. `None` means the user chose to stop.
 pub async fn listen_for_goal(groq: &GroqClient) -> Result<Option<String>> {

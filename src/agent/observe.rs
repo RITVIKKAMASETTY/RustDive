@@ -20,12 +20,12 @@ impl Observer {
         let full_size = capture_screen()?;
 
         let screen_text = self.reader.read(&full_size).unwrap_or_else(|error| {
-            println!("  Could not read the screen's text: {error:#}");
+            eprintln!("  Could not read the screen's text: {error:#}");
             Vec::new()
         });
 
         let mut ui = UiTree::read(full_size.mouse_size()).unwrap_or_else(|error| {
-            println!("  Could not read the window's elements: {error:#}");
+            eprintln!("  Could not read the window's elements: {error:#}");
             UiTree::default()
         });
         ui.add_screen_text(screen_text);

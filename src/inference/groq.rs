@@ -36,11 +36,15 @@ pub struct GroqClient {
 
 impl GroqClient {
     pub fn from_env() -> Result<Self> {
+        Self::with_key(env::var("GROQ_API_KEY").context("GROQ_API_KEY is missing from .env")?)
+    }
+
+    pub fn with_key(api_key: String) -> Result<Self> {
         Ok(Self {
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(30))
                 .build()?,
-            api_key: env::var("GROQ_API_KEY").context("GROQ_API_KEY is missing from .env")?,
+            api_key,
             model: env::var("GROQ_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.to_string()),
             vision_model: env::var("GROQ_VISION_MODEL")
                 .unwrap_or_else(|_| DEFAULT_VISION_MODEL.to_string()),
@@ -170,7 +174,7 @@ impl GroqClient {
                 return Ok(response);
             };
 
-            println!("  Groq is busy ({status}), trying again in {:.1}s", wait.as_secs_f64());
+            eprintln!("  Groq is busy ({status}), trying again in {:.1}s", wait.as_secs_f64());
             sleep(wait).await;
             attempt += 1;
         }
