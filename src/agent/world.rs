@@ -12,19 +12,21 @@ use crate::{
         error::{GroqError, MAX_WAIT},
         groq::{GroqClient, Patience},
     },
-    perception::tree::UiTree,
+    perception::{front_app::front_app, tree::UiTree},
     safety::{
         confirm::{Answer, ask_user},
         stop::{StopButton, check_emergency_stop, unless_stopped},
     },
 };
-use anyhow::Result;
+use anyhow::{Result, bail};
 use enigo::{Enigo, Settings};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::time::sleep;
 
 /// Rather than wait longer than this for the vision model, ask the text model.
 const MAX_WAIT_FOR_VISION: Duration = Duration::from_secs(3);
+/// How long the app may take to come back after a pop-up closes.
+const MAX_RETURN: Duration = Duration::from_secs(2);
 /// With fewer elements than this, only the picture says what's on the screen.
 const ENOUGH_ELEMENTS: usize = 10;
 
@@ -54,6 +56,9 @@ pub(crate) trait World {
     /// Does some work, but gives up on it if the user wants everything to stop.
     async fn unless_stopped<T>(&self, work: impl Future<Output = T>) -> Result<T>;
     async fn pause(&self, time: Duration);
+    /// Waits for the app the AI was looking at to be in front again, now that the pop-up is gone.
+    /// Fails if it's another app, because typing or clicking there could do anything.
+    async fn return_to(&self, ui: &UiTree) -> Result<()>;
     /// Waits until the screen has reacted to an action.
     async fn settle(&self) -> Result<()>;
 }
@@ -134,6 +139,24 @@ impl World for Mac<'_> {
 
     async fn pause(&self, time: Duration) {
         sleep(time).await;
+    }
+
+    async fn return_to(&self, ui: &UiTree) -> Result<()> {
+        // If we never knew which app it was, there's nothing to compare.
+        let Some(pid) = ui.pid else { return Ok(()) };
+        let started = Instant::now();
+
+        loop {
+            let front = front_app()?;
+            if front.pid() == Some(pid) {
+                return Ok(());
+            }
+            if started.elapsed() > MAX_RETURN {
+                let name = front.text("AXTitle").unwrap_or_default();
+                bail!("{name} is in front now instead of {}", ui.app);
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
     }
 
     async fn settle(&self) -> Result<()> {

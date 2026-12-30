@@ -157,13 +157,17 @@ pub(super) async fn run_loop(
                 Answer::Stop => return Ok(Outcome::StoppedByUser),
             }
 
-            // Let the dialog close and the app underneath get its focus back.
-            world.pause(Duration::from_millis(500)).await;
+            // Let the pop-up disappear.
+            world.pause(Duration::from_millis(300)).await;
         }
+
+        // Opening an app or waiting is safe wherever the user is. Anything else is not.
+        let is_safe_anywhere = matches!(action, Action::OpenApp { .. } | Action::Wait { .. });
+        let ready = if is_safe_anywhere { Ok(()) } else { world.return_to(&ui).await };
         world.check_stop()?;
 
         // Act
-        match world.act(&action, &shot, &ui) {
+        match ready.and_then(|()| world.act(&action, &shot, &ui)) {
             Ok(()) => {
                 history.add(format!("{description}: performed"));
                 failures = 0;

@@ -68,6 +68,8 @@ struct PretendMac {
     works: bool,
     /// Stops everything once the user has been asked, as if they pressed Stop just after Allow.
     stop_after_asking: bool,
+    /// The user switched to another app while the pop-up was open.
+    switched: bool,
     asked: u32,
     done: Vec<Action>,
     stopped: Cell<bool>,
@@ -79,6 +81,7 @@ impl PretendMac {
             answer,
             works: true,
             stop_after_asking: false,
+            switched: false,
             asked: 0,
             done: Vec::new(),
             stopped: Cell::new(false),
@@ -125,6 +128,14 @@ impl World for PretendMac {
     }
 
     async fn pause(&self, _: Duration) {}
+
+    async fn return_to(&self, _: &UiTree) -> Result<()> {
+        if self.switched {
+            bail!("Mail is in front now");
+        }
+
+        Ok(())
+    }
 
     async fn settle(&self) -> Result<()> {
         Ok(())
@@ -201,6 +212,22 @@ async fn an_emergency_stop_beats_allow() {
     let (result, _) = run(&Script::new(&[TYPE]), &mut mac).await;
 
     assert!(result.is_err() && mac.done.is_empty());
+}
+
+#[tokio::test]
+async fn never_types_into_an_app_the_user_switched_to() {
+    let open = r#"{"type": "open_app", "name": "TextEdit"}"#;
+    let brain = Script::new(&[TYPE, open, DONE]);
+    let mut mac = PretendMac::new(|| Answer::Allow);
+    mac.switched = true;
+
+    let (result, events) = run(&brain, &mut mac).await;
+
+    // Opening an app is still fine, and lets the AI find its way back.
+    assert_eq!(mac.done, [Action::OpenApp { name: "TextEdit".to_string() }]);
+    assert!(result.is_ok());
+    assert!(events.contains(&Event::Failed("Mail is in front now".to_string())));
+    assert!(brain.seen.borrow()[1].contains("Mail is in front now"));
 }
 
 #[tokio::test]

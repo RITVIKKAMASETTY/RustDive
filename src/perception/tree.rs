@@ -48,6 +48,8 @@ impl LiveElement {
 #[derive(Default)]
 pub struct UiTree {
     pub app: String,
+    /// The app's process number, for noticing when another app comes to the front.
+    pub pid: Option<i32>,
     pub elements: Vec<LiveElement>,
 }
 
@@ -63,6 +65,7 @@ impl UiTree {
 
         Ok(Self {
             app: app.text("AXTitle").unwrap_or_default(),
+            pid: app.pid(),
             elements: walk(window, screen),
         })
     }
@@ -208,6 +211,7 @@ mod tests {
         };
         let tree = UiTree {
             app: "Test".to_string(),
+            pid: None,
             elements: vec![LiveElement { info, handle: Some(AxElement::whole_system()) }],
         };
 
