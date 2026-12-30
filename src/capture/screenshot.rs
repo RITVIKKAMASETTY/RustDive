@@ -1,3 +1,4 @@
+use crate::safety::validate::GRID_MAX;
 use anyhow::{Context, Result, bail};
 use core_graphics::access::ScreenCaptureAccess;
 use image::RgbaImage;
@@ -39,6 +40,21 @@ impl Screenshot {
 
         Ok((mouse_x, mouse_y))
     }
+
+    /// Converts a position on the AI's 0-1000 grid to a mouse position.
+    pub fn grid_to_mouse(&self, x: u32, y: u32) -> Result<(i32, i32)> {
+        if x > GRID_MAX || y > GRID_MAX {
+            bail!("({x}, {y}) is outside the 0-{GRID_MAX} grid");
+        }
+
+        let (width, height) = self.image.dimensions();
+
+        // 1000 means the far edge, so stop at the last pixel.
+        let pixel_x = (x * width / GRID_MAX).min(width - 1);
+        let pixel_y = (y * height / GRID_MAX).min(height - 1);
+
+        self.to_mouse(pixel_x, pixel_y)
+    }
 }
 
 pub fn capture_screen() -> Result<Screenshot> {
@@ -74,6 +90,16 @@ mod tests {
 
         assert_eq!(shot.to_mouse(2000, 900).unwrap(), (1000, 450));
         assert_eq!(shot.to_mouse(0, 0).unwrap(), (0, 0));
+    }
+
+    #[test]
+    fn grid_positions_cover_the_whole_screen() {
+        let shot = screenshot(2880, 1800, 2.0);
+
+        assert_eq!(shot.grid_to_mouse(0, 0).unwrap(), (0, 0));
+        assert_eq!(shot.grid_to_mouse(500, 500).unwrap(), (720, 450));
+        assert_eq!(shot.grid_to_mouse(1000, 1000).unwrap(), (1439, 899));
+        assert!(shot.grid_to_mouse(1001, 0).is_err());
     }
 
     #[test]

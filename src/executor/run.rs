@@ -1,0 +1,58 @@
+use super::{keyboard, mouse};
+use crate::{
+    agent::action::{Action, KeyName, ShortcutName},
+    capture::screenshot::Screenshot,
+    safety::validate::validate,
+};
+use anyhow::Result;
+use enigo::{Enigo, Key};
+use std::{thread, time::Duration};
+
+/// Carries out one action. `shot` is the screenshot the AI was looking at.
+pub fn run_action(enigo: &mut Enigo, action: &Action, shot: &Screenshot) -> Result<()> {
+    validate(action)?;
+
+    match action {
+        Action::Click { x, y } => {
+            let (x, y) = shot.grid_to_mouse(*x, *y)?;
+            mouse::click(enigo, x, y)
+        }
+        Action::DoubleClick { x, y } => {
+            let (x, y) = shot.grid_to_mouse(*x, *y)?;
+            mouse::double_click(enigo, x, y)
+        }
+        Action::RightClick { x, y } => {
+            let (x, y) = shot.grid_to_mouse(*x, *y)?;
+            mouse::right_click(enigo, x, y)
+        }
+        Action::TypeText { text } => keyboard::type_text(enigo, text),
+        Action::PressKey { key } => keyboard::press_key(enigo, to_enigo_key(*key)),
+        Action::Shortcut { name } => match name {
+            ShortcutName::SelectAll => keyboard::select_all(enigo),
+            ShortcutName::Copy => keyboard::copy(enigo),
+            ShortcutName::Cut => keyboard::cut(enigo),
+            ShortcutName::Paste => keyboard::paste(enigo),
+            ShortcutName::Undo => keyboard::undo(enigo),
+            ShortcutName::Spotlight => keyboard::spotlight(enigo),
+        },
+        Action::Scroll { amount } => mouse::scroll_vertical(enigo, *amount),
+        Action::Wait { seconds } => {
+            thread::sleep(Duration::from_secs(*seconds));
+            Ok(())
+        }
+        Action::Done { .. } => Ok(()),
+    }
+}
+
+fn to_enigo_key(key: KeyName) -> Key {
+    match key {
+        KeyName::Enter => Key::Return,
+        KeyName::Tab => Key::Tab,
+        KeyName::Escape => Key::Escape,
+        KeyName::Backspace => Key::Backspace,
+        KeyName::Up => Key::UpArrow,
+        KeyName::Down => Key::DownArrow,
+        KeyName::Left => Key::LeftArrow,
+        KeyName::Right => Key::RightArrow,
+    }
+}
