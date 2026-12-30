@@ -41,5 +41,9 @@ async fn main() -> Result<()> {
 
     let groq = GroqClient::from_env()?;
 
-    agent::task::run_task(&groq, &goal, mode).await
+    let result = agent::task::run_task(&groq, &goal, mode).await;
+
+    println!("\nUsed {}", groq.usage());
+
+    result
 }

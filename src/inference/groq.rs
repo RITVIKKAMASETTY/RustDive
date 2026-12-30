@@ -1,9 +1,14 @@
+use super::usage::Usage;
 use anyhow::{Context, Result, bail};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use reqwest::{Response, StatusCode, header::RETRY_AFTER};
-use std::{env, time::Duration};
+use std::{
+    cell::Cell,
+    env,
+    time::{Duration, Instant},
+};
 use tokio::time::sleep;
 
 const URL: &str = "https://api.groq.com/openai/v1/chat/completions";
@@ -19,6 +24,7 @@ pub struct GroqClient {
     api_key: String,
     model: String,
     vision_model: String,
+    usage: Cell<Usage>,
 }
 
 impl GroqClient {
@@ -31,7 +37,12 @@ impl GroqClient {
             model: env::var("GROQ_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.to_string()),
             vision_model: env::var("GROQ_VISION_MODEL")
                 .unwrap_or_else(|_| DEFAULT_VISION_MODEL.to_string()),
+            usage: Cell::default(),
         })
+    }
+
+    pub fn usage(&self) -> Usage {
+        self.usage.get()
     }
 
     /// Asks a question and returns the answer as plain text.
@@ -86,6 +97,7 @@ impl GroqClient {
     }
 
     async fn send(&self, body: Value) -> Result<String> {
+        let started = Instant::now();
         let response = self.post_with_retries(&body).await?;
         let status = response.status();
         let body = response.text().await?;
@@ -95,6 +107,10 @@ impl GroqClient {
         }
 
         let answer: Value = serde_json::from_str(&body)?;
+
+        let mut usage = self.usage.get();
+        usage.add(&answer, started.elapsed());
+        self.usage.set(usage);
 
         let content = answer["choices"][0]["message"]["content"]
             .as_str()
