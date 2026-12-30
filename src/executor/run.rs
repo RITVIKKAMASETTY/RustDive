@@ -56,7 +56,6 @@ pub fn run_action(
             ShortcutName::NewTab => keyboard::command(enigo, 't'),
             ShortcutName::Save => keyboard::command(enigo, 's'),
             ShortcutName::Find => keyboard::command(enigo, 'f'),
-            ShortcutName::Spotlight => keyboard::spotlight(enigo),
         },
         Action::Scroll { amount } => mouse::scroll_vertical(enigo, *amount),
         Action::Wait { seconds } => {

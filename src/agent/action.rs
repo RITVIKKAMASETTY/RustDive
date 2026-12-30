@@ -54,7 +54,6 @@ pub enum ShortcutName {
     NewTab,
     Save,
     Find,
-    Spotlight,
 }
 
 impl fmt::Display for Action {
@@ -98,7 +97,7 @@ mod tests {
     #[test]
     fn the_ai_is_told_about_every_shortcut() {
         // The names listed in the instructions must all be ones we understand.
-        for name in ["select_all", "copy", "cut", "paste", "undo", "new", "new_tab", "save", "find", "spotlight"] {
+        for name in ["select_all", "copy", "cut", "paste", "undo", "new", "new_tab", "save", "find"] {
             let json = format!(r#"{{"type": "shortcut", "name": "{name}"}}"#);
 
             assert!(serde_json::from_str::<Action>(&json).is_ok(), "{name}");

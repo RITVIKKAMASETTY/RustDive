@@ -69,7 +69,3 @@ pub fn paste(enigo: &mut Enigo) -> Result<()> {
 pub fn undo(enigo: &mut Enigo) -> Result<()> {
     command(enigo, 'z')
 }
-
-pub fn spotlight(enigo: &mut Enigo) -> Result<()> {
-    shortcut(enigo, &[Key::Meta], Key::Space)
-}
