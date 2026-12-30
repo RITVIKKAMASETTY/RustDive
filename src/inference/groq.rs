@@ -2,11 +2,16 @@ use anyhow::{Context, Result, bail};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use reqwest::{Response, StatusCode, header::RETRY_AFTER};
 use std::{env, time::Duration};
+use tokio::time::sleep;
 
 const URL: &str = "https://api.groq.com/openai/v1/chat/completions";
 const DEFAULT_MODEL: &str = "openai/gpt-oss-20b";
 const DEFAULT_VISION_MODEL: &str = "qwen/qwen3.8-27b";
+
+const MAX_TRIES: u32 = 3;
+const MAX_WAIT: Duration = Duration::from_secs(30);
 
 /// Holds one HTTP client so every request can reuse the same connection.
 pub struct GroqClient {
@@ -81,15 +86,7 @@ impl GroqClient {
     }
 
     async fn send(&self, body: Value) -> Result<String> {
-        let response = self
-            .http
-            .post(URL)
-            .bearer_auth(&self.api_key)
-            .json(&body)
-            .send()
-            .await
-            .context("Could not reach Groq")?;
-
+        let response = self.post_with_retries(&body).await?;
         let status = response.status();
         let body = response.text().await?;
 
@@ -105,6 +102,54 @@ impl GroqClient {
 
         Ok(content.to_string())
     }
+
+    async fn post_with_retries(&self, body: &Value) -> Result<Response> {
+        let mut attempt = 1;
+
+        loop {
+            let response = self
+                .http
+                .post(URL)
+                .bearer_auth(&self.api_key)
+                .json(body)
+                .send()
+                .await
+                .context("Could not reach Groq")?;
+
+            let status = response.status();
+            if attempt == MAX_TRIES || !is_temporary(status) {
+                return Ok(response);
+            }
+
+            let retry_after = response
+                .headers()
+                .get(RETRY_AFTER)
+                .and_then(|value| value.to_str().ok());
+            let Some(wait) = wait_time(retry_after, attempt) else {
+                return Ok(response);
+            };
+
+            println!("  Groq is busy ({status}), trying again in {:.1}s", wait.as_secs_f64());
+            sleep(wait).await;
+            attempt += 1;
+        }
+    }
+}
+
+/// Being too fast or a problem on Groq's side can fix itself. A wrong key can't.
+fn is_temporary(status: StatusCode) -> bool {
+    status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
+}
+
+/// Uses the wait Groq asks for, or else 1s, 2s, 4s. `None` means it's too long to be worth it.
+fn wait_time(retry_after: Option<&str>, attempt: u32) -> Option<Duration> {
+    let asked = retry_after
+        .and_then(|seconds| seconds.trim().parse::<f64>().ok())
+        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok());
+
+    let wait = asked.unwrap_or(Duration::from_secs(1 << (attempt - 1)));
+
+    (wait <= MAX_WAIT).then_some(wait)
 }
 
 fn parse_json<T: DeserializeOwned>(answer: &str) -> Result<T> {
@@ -122,6 +167,22 @@ mod tests {
         let decision: Decision = parse_json(answer).unwrap();
 
         assert_eq!(decision.action, Action::Done { summary: "ok".to_string() });
+    }
+
+    #[test]
+    fn only_retries_temporary_problems() {
+        assert!(is_temporary(StatusCode::TOO_MANY_REQUESTS));
+        assert!(is_temporary(StatusCode::SERVICE_UNAVAILABLE));
+        assert!(!is_temporary(StatusCode::UNAUTHORIZED));
+        assert!(!is_temporary(StatusCode::OK));
+    }
+
+    #[test]
+    fn waits_as_long_as_groq_asks_within_reason() {
+        assert_eq!(wait_time(Some("7"), 1), Some(Duration::from_secs(7)));
+        assert_eq!(wait_time(None, 1), Some(Duration::from_secs(1)));
+        assert_eq!(wait_time(Some("soon"), 3), Some(Duration::from_secs(4)));
+        assert_eq!(wait_time(Some("3600"), 1), None);
     }
 
     #[test]
