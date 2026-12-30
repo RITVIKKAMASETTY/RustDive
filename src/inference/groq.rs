@@ -1,16 +1,19 @@
 use anyhow::{Context, Result, bail};
+use base64::{Engine, prelude::BASE64_STANDARD};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::{env, time::Duration};
 
 const URL: &str = "https://api.groq.com/openai/v1/chat/completions";
 const DEFAULT_MODEL: &str = "openai/gpt-oss-20b";
+const DEFAULT_VISION_MODEL: &str = "qwen/qwen3.8-27b";
 
 /// Holds one HTTP client so every request can reuse the same connection.
 pub struct GroqClient {
     http: reqwest::Client,
     api_key: String,
     model: String,
+    vision_model: String,
 }
 
 impl GroqClient {
@@ -21,6 +24,8 @@ impl GroqClient {
                 .build()?,
             api_key: env::var("GROQ_API_KEY").context("GROQ_API_KEY is missing from .env")?,
             model: env::var("GROQ_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.to_string()),
+            vision_model: env::var("GROQ_VISION_MODEL")
+                .unwrap_or_else(|_| DEFAULT_VISION_MODEL.to_string()),
         })
     }
 
@@ -42,6 +47,32 @@ impl GroqClient {
                 "messages": [
                     { "role": "system", "content": system },
                     { "role": "user", "content": prompt }
+                ]
+            }))
+            .await?;
+
+        parse_json(&answer)
+    }
+
+    /// Like `ask_json`, but also shows the AI a JPEG image.
+    pub async fn ask_json_about_image<T: DeserializeOwned>(
+        &self,
+        system: &str,
+        prompt: &str,
+        jpeg: &[u8],
+    ) -> Result<T> {
+        let image_url = format!("data:image/jpeg;base64,{}", BASE64_STANDARD.encode(jpeg));
+
+        let answer = self
+            .send(json!({
+                "model": self.vision_model,
+                "response_format": { "type": "json_object" },
+                "messages": [
+                    { "role": "system", "content": system },
+                    { "role": "user", "content": [
+                        { "type": "text", "text": prompt },
+                        { "type": "image_url", "image_url": { "url": image_url } }
+                    ]}
                 ]
             }))
             .await?;
