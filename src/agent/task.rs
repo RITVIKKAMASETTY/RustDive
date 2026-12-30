@@ -5,7 +5,10 @@ use super::{
     observe::Observer,
 };
 use crate::{
-    capture::diff::{Change, compare},
+    capture::{
+        diff::{Change, compare},
+        settle::wait_until_still,
+    },
     executor::run::run_action,
     inference::groq::GroqClient,
     memory::history::History,
@@ -131,7 +134,7 @@ pub async fn run_task(
         }
 
         // Give the screen time to react before looking again.
-        sleep(Duration::from_secs(1)).await;
+        unless_stopped(&enigo, stop, wait_until_still()).await??;
     }
 
     bail!("Stopped after {MAX_STEPS} steps without finishing")
