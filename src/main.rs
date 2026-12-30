@@ -6,6 +6,7 @@ mod inference;
 mod memory;
 mod perception;
 mod safety;
+mod voice;
 
 use agent::task::{Mode, run_task};
 use anyhow::Result;
