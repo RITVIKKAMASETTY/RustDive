@@ -1,29 +1,18 @@
 use super::{
     action::Action,
-    decide::decide,
     event::{Event, Outcome},
-    observe::Observer,
+    world::{Brain, Mac, World},
 };
 use crate::{
-    capture::{
-        diff::{Change, compare},
-        settle::wait_until_still,
-    },
-    executor::run::run_action,
+    capture::diff::{Change, compare},
     inference::groq::GroqClient,
     memory::history::History,
     perception::tree::UiTree,
-    safety::{
-        confirm::{Answer, ask_user},
-        stop::{StopButton, check_emergency_stop, unless_stopped},
-        validate::validate,
-    },
+    safety::{confirm::Answer, stop::StopButton, validate::validate},
 };
 use anyhow::{Result, bail};
-use enigo::{Enigo, Settings};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-use tokio::time::sleep;
 
 const MAX_STEPS: u32 = 15;
 const MAX_FAILURES_IN_A_ROW: u32 = 3;
@@ -46,9 +35,18 @@ pub async fn run_task(
     stop: &StopButton,
     report: impl Fn(Event),
 ) -> Result<Outcome> {
-    let mut enigo = Enigo::new(&Settings::default())?;
+    run_loop(groq, &mut Mac::new(stop)?, goal, mode, report).await
+}
+
+/// The loop itself. It only knows the outside through `brain` and `world`, so it can be tested.
+async fn run_loop(
+    brain: &impl Brain,
+    world: &mut impl World,
+    goal: &str,
+    mode: Mode,
+    report: impl Fn(Event),
+) -> Result<Outcome> {
     let mut history = History::default();
-    let mut observer = Observer::default();
     let mut failures = 0;
     // The screen as it was before the last action, so we can see what that action did.
     let mut before_action = None;
@@ -57,10 +55,10 @@ pub async fn run_task(
         if failures >= MAX_FAILURES_IN_A_ROW {
             bail!("Stopped after {failures} failures in a row");
         }
-        check_emergency_stop(&enigo, stop)?;
+        world.check_stop()?;
 
         // Look
-        let (shot, ui) = observer.look()?;
+        let (shot, ui) = world.look()?;
         if let Some(before) = before_action.take() {
             let effect = describe_change(compare(&before, &shot.image));
             report(Event::Effect(effect.to_string()));
@@ -69,16 +67,15 @@ pub async fn run_task(
 
         // Decide
         report(Event::Thinking { step, elements: ui.elements.len() });
-        let visible = (mode == Mode::Vision).then_some(&shot);
         let steps_so_far = history.to_prompt();
-        let thinking = decide(groq, goal, &steps_so_far, visible, &ui);
-        let decision = match unless_stopped(&enigo, stop, thinking).await? {
+        let thinking = brain.decide(goal, &steps_so_far, &shot, &ui, mode);
+        let decision = match world.unless_stopped(thinking).await? {
             Ok(decision) => decision,
             Err(error) => {
                 report(Event::Problem(format!("{error:#}")));
                 history.add("Your last reply could not be used. Reply with one valid JSON action.");
                 failures += 1;
-                sleep(Duration::from_secs(2)).await;
+                world.pause(Duration::from_secs(2)).await;
                 continue;
             }
         };
@@ -104,7 +101,7 @@ pub async fn run_task(
         // Ask
         if !matches!(action, Action::Wait { .. }) {
             report(Event::Asking);
-            match ask_user(&format!("{description}\n\nWhy: {}", decision.reason))? {
+            match world.ask(&format!("{description}\n\nWhy: {}", decision.reason))? {
                 Answer::Allow => report(Event::Allowed),
                 Answer::Skip => {
                     report(Event::Skipped);
@@ -115,12 +112,12 @@ pub async fn run_task(
             }
 
             // Let the dialog close and the app underneath get its focus back.
-            sleep(Duration::from_millis(500)).await;
+            world.pause(Duration::from_millis(500)).await;
         }
-        check_emergency_stop(&enigo, stop)?;
+        world.check_stop()?;
 
         // Act
-        match run_action(&mut enigo, &action, &shot, &ui) {
+        match world.act(&action, &shot, &ui) {
             Ok(()) => {
                 history.add(format!("{description}: performed"));
                 failures = 0;
@@ -134,7 +131,7 @@ pub async fn run_task(
         }
 
         // Give the screen time to react before looking again.
-        unless_stopped(&enigo, stop, wait_until_still()).await??;
+        world.settle().await?;
     }
 
     bail!("Stopped after {MAX_STEPS} steps without finishing")
