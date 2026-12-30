@@ -82,6 +82,15 @@ You still approve each action, but your thinking time isn't counted. A task only
 own window shows the right result, whatever the AI claims. Results stay on your Mac, in
 `benchmarks/results.jsonl`, and hold numbers and names only.
 
+### Groq's limits
+
+The free plan currently allows each model about 100 requests a day, and 7,000 to 8,000 tokens a
+minute ([details](https://console.groq.com/docs/rate-limits)). One step is one request of roughly
+4,000 tokens with a picture, or 2,000 without, so expect one or two steps a minute with pictures.
+
+When the vision model reaches its limit, the agent uses the text model for that step, or waits. Every
+run ends by showing how many requests are left today.
+
 Optional settings: `GROQ_MODEL`, `GROQ_VISION_MODEL`, `GROQ_SPEECH_MODEL`.
 
 ## Stopping it
