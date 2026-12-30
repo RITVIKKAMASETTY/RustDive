@@ -2,6 +2,8 @@ use super::record::Record;
 use crate::agent::task::Mode;
 use std::collections::BTreeMap;
 
+const MAX_FAILURES: usize = 5;
+
 /// Turns results into a table with one line for each task, mode and model.
 pub fn to_table(records: &[Record]) -> String {
     if records.is_empty() {
@@ -42,6 +44,17 @@ pub fn to_table(records: &[Record]) -> String {
     }
     if wrong > 0 {
         table += &format!(" In {wrong}, the AI said it was done but it wasn't.");
+    }
+
+    // The newest failures are the ones worth looking at.
+    let failures: Vec<_> = records
+        .iter()
+        .rev()
+        .filter_map(|run| Some(format!("\n  {}: {}", run.task, run.problem.as_ref()?)))
+        .take(MAX_FAILURES)
+        .collect();
+    if !failures.is_empty() {
+        table += &format!("\n\nLatest failures:{}\n", failures.concat());
     }
 
     table + "\nTime, steps and tokens are the middle value of each group's runs."
@@ -93,6 +106,7 @@ mod tests {
         let line = |mode| table.lines().find(|line| line.contains(mode)).unwrap();
         assert!(line("vision").contains("1/2") && line("vision").contains("6.0s"));
         assert!(line("text-only").contains("1/1"));
+        assert!(table.contains("  open-app: TextEdit should be in front, but Safari is"));
         assert!(table.contains("2 of 3 runs passed. In 1, the AI said it was done but it wasn't."));
     }
 }
