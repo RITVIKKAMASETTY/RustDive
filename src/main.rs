@@ -2,6 +2,7 @@ mod agent;
 mod capture;
 mod executor;
 mod inference;
+mod memory;
 mod safety;
 
 use anyhow::Result;
