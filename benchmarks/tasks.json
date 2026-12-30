@@ -1,0 +1,26 @@
+[
+  {
+    "name": "open-app",
+    "prepare": "Quit TextEdit if it's open.",
+    "goal": "Open TextEdit",
+    "check": { "app": "TextEdit" }
+  },
+  {
+    "name": "type-text",
+    "prepare": "Open TextEdit with a new, empty document.",
+    "goal": "Switch to TextEdit and type: benchmark {code}",
+    "check": { "app": "TextEdit", "shows": "benchmark {code}" }
+  },
+  {
+    "name": "calculate",
+    "prepare": "Quit Calculator if it's open.",
+    "goal": "Use Calculator to work out 12 times 34",
+    "check": { "app": "Calculator", "shows": "408" }
+  },
+  {
+    "name": "open-and-type",
+    "prepare": "Quit TextEdit if it's open.",
+    "goal": "Open TextEdit, make a new document and type: hello {code}",
+    "check": { "app": "TextEdit", "shows": "hello {code}" }
+  }
+]

@@ -3,6 +3,7 @@
 //! Everything lives in this library, so the command line and a desktop app can share it.
 
 pub mod agent;
+pub mod bench;
 pub mod capture;
 pub mod executor;
 pub mod inference;
