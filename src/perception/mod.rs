@@ -5,5 +5,6 @@ pub mod front_app;
 pub mod fusion;
 pub mod icons;
 pub mod ocr;
+pub mod relevance;
 pub mod tree;
 pub mod wake;

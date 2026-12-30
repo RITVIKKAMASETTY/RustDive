@@ -1,4 +1,4 @@
-use super::{ax::AxElement, element::UiElement, filter::is_useful, front_app::front_app, fusion::new_text};
+use super::{ax::AxElement, element::UiElement, filter::is_useful, front_app::front_app, fusion::new_text, relevance::choose};
 use anyhow::{Context, Result, bail};
 use std::time::{Duration, Instant};
 
@@ -9,6 +9,9 @@ const MAX_TIME: Duration = Duration::from_secs(2);
 const MAX_KEPT: usize = 150;
 const MAX_SCREEN_TEXT: usize = 100;
 const MAX_VALUE_LENGTH: usize = 80;
+/// The most text to send the AI about elements, roughly 1,200 tokens. Groq's free plan allows
+/// 7,000 a minute, and the picture and instructions take about 2,500.
+const MAX_PROMPT_LETTERS: usize = 3000;
 
 /// An element's details, plus a live link for looking at it again later.
 /// Text and icons found in the screenshot have no link, because they came from a picture.
@@ -93,7 +96,26 @@ impl UiTree {
             .with_context(|| format!("there is no element [{id}]"))
     }
 
-    /// The numbered list shown to the AI.
+    /// The part of the list worth sending to the AI for this goal. Numbers stay the same.
+    pub fn to_prompt_for(&self, goal: &str) -> String {
+        let lines: Vec<_> = self
+            .elements
+            .iter()
+            .enumerate()
+            .map(|(index, element)| element.info.to_line(index + 1))
+            .collect();
+        let chosen = choose(&self.known(), &lines, goal, MAX_PROMPT_LETTERS);
+        if chosen.len() == lines.len() {
+            return self.to_prompt();
+        }
+
+        let shown: Vec<_> = chosen.iter().map(|index| &*lines[*index]).collect();
+        let hidden = lines.len() - shown.len();
+
+        format!("{}\n({hidden} less relevant elements are not shown)", shown.join("\n"))
+    }
+
+    /// The whole numbered list.
     pub fn to_prompt(&self) -> String {
         if self.elements.is_empty() {
             return "None available, use the screenshot.".to_string();
@@ -193,6 +215,26 @@ mod tests {
         assert_eq!(tree.get(1).unwrap().info.label, "Save");
         assert!(tree.get(0).is_err());
         assert!(tree.get(2).is_err());
+    }
+
+    #[test]
+    fn a_busy_screen_is_shortened_for_the_ai() {
+        let mut tree = UiTree::default();
+        tree.add_screen_text(
+            (0..100)
+                .map(|number| UiElement {
+                    role: "ScreenText".to_string(),
+                    label: format!("Line {number} of a very long page of text about nothing"),
+                    value: String::new(),
+                    frame: Frame { x: 0.0, y: f64::from(number) * 20.0, width: 300.0, height: 10.0 },
+                })
+                .collect(),
+        );
+
+        let prompt = tree.to_prompt_for("Read line 99 of the page");
+        assert!(prompt.chars().count() < MAX_PROMPT_LETTERS + 100);
+        assert!(prompt.contains("not shown") && prompt.starts_with("[1] "));
+        assert_eq!(tree.elements.len(), 100);
     }
 
     /// Reads the real front window, so it only runs when asked for:

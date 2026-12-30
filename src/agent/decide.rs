@@ -55,7 +55,7 @@ pub async fn decide(
     let prompt = format!(
         "Goal: {goal}\n\nSo far:\n{history}\n\nFront app: {}\nElements:\n{}\n\nWhat is the next action?",
         ui.app,
-        ui.to_prompt()
+        ui.to_prompt_for(goal)
     );
 
     match shot {
