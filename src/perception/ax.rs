@@ -1,0 +1,109 @@
+//! Safe wrappers around the macOS Accessibility functions, so `unsafe` stays in this file.
+
+use super::element::Frame;
+use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
+use objc2_core_foundation::{
+    CFArray, CFBoolean, CFRetained, CFString, CFType, CGPoint, CGSize,
+};
+use std::ptr::{self, NonNull};
+
+/// How long to wait for an app that isn't responding.
+const TIMEOUT_SECONDS: f32 = 0.5;
+
+/// A live link to something on the screen, owned by another app.
+#[derive(Clone)]
+pub struct AxElement(CFRetained<AXUIElement>);
+
+impl AxElement {
+    pub fn app(pid: i32) -> Self {
+        // SAFETY: any pid is accepted; a wrong one only makes later reads fail.
+        Self::with_timeout(unsafe { AXUIElement::new_application(pid) })
+    }
+
+    pub fn whole_system() -> Self {
+        // SAFETY: takes no arguments and always returns an element.
+        Self::with_timeout(unsafe { AXUIElement::new_system_wide() })
+    }
+
+    fn with_timeout(element: CFRetained<AXUIElement>) -> Self {
+        // SAFETY: the element is valid; if this fails, the default timeout stays.
+        unsafe { element.set_messaging_timeout(TIMEOUT_SECONDS) };
+
+        Self(element)
+    }
+
+    /// Reads one attribute, or `None` if the app doesn't provide it.
+    fn attribute(&self, name: &str) -> Option<CFRetained<CFType>> {
+        let mut value: *const CFType = ptr::null();
+
+        // SAFETY: `value` is a valid place for macOS to write the result.
+        let error = unsafe {
+            self.0
+                .copy_attribute_value(&CFString::from_str(name), NonNull::from(&mut value))
+        };
+
+        if error != AXError::Success {
+            return None;
+        }
+
+        // SAFETY: on success macOS gives us a value that we must release, which CFRetained does.
+        NonNull::new(value.cast_mut()).map(|value| unsafe { CFRetained::from_raw(value) })
+    }
+
+    pub fn text(&self, name: &str) -> Option<String> {
+        let value = self.attribute(name)?;
+
+        value.downcast_ref::<CFString>().map(|text| text.to_string())
+    }
+
+    pub fn flag(&self, name: &str) -> Option<bool> {
+        let value = self.attribute(name)?;
+
+        value.downcast_ref::<CFBoolean>().map(|flag| flag.as_bool())
+    }
+
+    pub fn element(&self, name: &str) -> Option<AxElement> {
+        let element = self.attribute(name)?.downcast::<AXUIElement>().ok()?;
+
+        Some(Self::with_timeout(element))
+    }
+
+    pub fn children(&self) -> Vec<AxElement> {
+        let Some(array) = self
+            .attribute("AXChildren")
+            .and_then(|value| value.downcast::<CFArray>().ok())
+        else {
+            return Vec::new();
+        };
+
+        // SAFETY: Accessibility arrays hold Core Foundation objects; each one's type is checked below.
+        let array = unsafe { CFRetained::cast_unchecked::<CFArray<CFType>>(array) };
+
+        array
+            .iter()
+            .filter_map(|child| child.downcast::<AXUIElement>().ok())
+            .map(AxElement)
+            .collect()
+    }
+
+    pub fn frame(&self) -> Option<Frame> {
+        let mut point = CGPoint { x: 0.0, y: 0.0 };
+        let mut size = CGSize { width: 0.0, height: 0.0 };
+
+        let position = self.attribute("AXPosition")?.downcast::<AXValue>().ok()?;
+        let extent = self.attribute("AXSize")?.downcast::<AXValue>().ok()?;
+
+        // SAFETY: each pointer matches the type asked for, and macOS returns false on a mismatch.
+        let ok = unsafe {
+            position.value(AXValueType::CGPoint, NonNull::from(&mut point).cast())
+                && extent.value(AXValueType::CGSize, NonNull::from(&mut size).cast())
+        };
+
+        ok.then_some(Frame {
+            x: point.x,
+            y: point.y,
+            width: size.width,
+            height: size.height,
+        })
+    }
+}
