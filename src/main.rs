@@ -28,6 +28,17 @@ async fn main() -> Result<()> {
             let groq = GroqClient::from_env()?;
             run(&groq, &goal, mode).await
         }
+        Command::Voice { mode } => {
+            let groq = GroqClient::from_env()?;
+
+            match voice::goal::listen_for_goal(&groq).await? {
+                Some(goal) => run(&groq, &goal, mode).await,
+                None => {
+                    println!("Stopped by you");
+                    Ok(())
+                }
+            }
+        }
     }
 }
 
