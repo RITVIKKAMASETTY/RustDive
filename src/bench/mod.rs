@@ -2,4 +2,5 @@
 
 pub mod check;
 pub mod counter;
+pub mod record;
 pub mod task;
