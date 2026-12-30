@@ -1,4 +1,4 @@
-use super::{ax::AxElement, element::UiElement, front_app::front_app};
+use super::{ax::AxElement, element::UiElement, filter::is_useful, front_app::front_app};
 use anyhow::Result;
 use std::time::{Duration, Instant};
 
@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 const MAX_DEPTH: usize = 40;
 const MAX_VISITED: usize = 3000;
 const MAX_TIME: Duration = Duration::from_secs(2);
+const MAX_KEPT: usize = 150;
 const MAX_VALUE_LENGTH: usize = 80;
 
 /// An element's details, plus the live link we can use to look at it again later.
@@ -14,14 +15,15 @@ pub struct LiveElement {
     handle: AxElement,
 }
 
-/// The elements in the front app's active window.
+/// The useful elements in the front app's active window.
 pub struct UiTree {
     pub app: String,
     pub elements: Vec<LiveElement>,
 }
 
 impl UiTree {
-    pub fn read() -> Result<Self> {
+    /// `screen` is the screen's width and height in mouse coordinates.
+    pub fn read(screen: (f64, f64)) -> Result<Self> {
         let app = front_app()?;
 
         let window = app
@@ -31,13 +33,13 @@ impl UiTree {
 
         Ok(Self {
             app: app.text("AXTitle").unwrap_or_default(),
-            elements: walk(window),
+            elements: walk(window, screen),
         })
     }
 }
 
 /// Visits a window's elements from top to bottom, using a to-do list instead of recursion.
-fn walk(window: AxElement) -> Vec<LiveElement> {
+fn walk(window: AxElement, screen: (f64, f64)) -> Vec<LiveElement> {
     let started = Instant::now();
     let mut to_visit = vec![(window, 0)];
     let mut found = Vec::new();
@@ -45,7 +47,7 @@ fn walk(window: AxElement) -> Vec<LiveElement> {
 
     while let Some((handle, depth)) = to_visit.pop() {
         visited += 1;
-        if visited > MAX_VISITED || started.elapsed() > MAX_TIME {
+        if visited > MAX_VISITED || found.len() >= MAX_KEPT || started.elapsed() > MAX_TIME {
             break;
         }
 
@@ -55,7 +57,7 @@ fn walk(window: AxElement) -> Vec<LiveElement> {
             to_visit.extend(children.map(|child| (child, depth + 1)));
         }
 
-        if let Some(info) = describe(&handle) {
+        if let Some(info) = describe(&handle).filter(|info| is_useful(info, screen)) {
             found.push(LiveElement { info, handle });
         }
     }
@@ -109,7 +111,7 @@ mod tests {
     #[ignore]
     fn reads_the_real_front_window() {
         let started = Instant::now();
-        let tree = UiTree::read().unwrap();
+        let tree = UiTree::read((10_000.0, 10_000.0)).unwrap();
 
         println!("{} elements in {:?}", tree.elements.len(), started.elapsed());
         assert!(!tree.elements.is_empty());
