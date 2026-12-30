@@ -4,5 +4,6 @@ pub mod captioner;
 pub mod core_ml;
 pub mod detector;
 pub mod files;
-pub mod reader;
+pub mod finder;
+pub mod worker;
 pub mod words;

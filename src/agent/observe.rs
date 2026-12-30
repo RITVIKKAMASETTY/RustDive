@@ -1,7 +1,7 @@
 use super::timing::Timings;
 use crate::{
     capture::screenshot::{Screenshot, capture_screen},
-    perception::{element::UiElement, icons::reader::IconReader, ocr::ScreenReader, tree::UiTree, wake::Waker},
+    perception::{element::UiElement, icons::finder::IconFinder, ocr::ScreenReader, tree::UiTree, wake::Waker},
 };
 use anyhow::Result;
 use std::{thread, time::Duration};
@@ -12,37 +12,21 @@ const FEW_ELEMENTS: usize = 5;
 
 /// Combines everything the agent can see: the picture, the front window's elements, OCR text
 /// and, if the models are downloaded, icons.
-#[derive(Default)]
 pub struct Observer {
     reader: ScreenReader,
-    icons: Icons,
+    icons: Option<IconFinder>,
     waker: Waker,
     /// How long the last look took.
     pub timings: Timings,
 }
 
-#[derive(Default)]
-enum Icons {
-    #[default]
-    NotLoaded,
-    /// The models are missing or don't work, so don't try again.
-    Unavailable,
-    Ready(Box<IconReader>),
-}
-
-impl Icons {
-    fn read(&mut self, shot: &Screenshot, ui: &UiTree) -> Result<Vec<UiElement>> {
-        if matches!(self, Self::NotLoaded) {
-            // Set this first, so a failure below isn't repeated on every look.
-            *self = Self::Unavailable;
-            if let Some(reader) = IconReader::load()? {
-                *self = Self::Ready(Box::new(reader));
-            }
-        }
-
-        match self {
-            Self::Ready(reader) => reader.read(shot, &ui.known()),
-            _ => Ok(Vec::new()),
+impl Default for Observer {
+    fn default() -> Self {
+        Self {
+            reader: ScreenReader::default(),
+            icons: IconFinder::start(),
+            waker: Waker::default(),
+            timings: Timings::default(),
         }
     }
 }
@@ -69,7 +53,13 @@ impl Observer {
         ui.add_screen_text(screen_text);
 
         // Icons come last, so only those that nothing else explains need describing.
-        let icons = timings.measure("icons", || self.icons.read(&full_size, &ui));
+        let icons = timings.measure("icons", || match &mut self.icons {
+            Some(finder) => {
+                finder.search(&full_size);
+                finder.collect(&full_size, &ui.known())
+            }
+            None => Ok(Vec::new()),
+        });
         let icons = icons.unwrap_or_else(|error| {
             eprintln!("  Could not read the icons: {error:#}");
             Vec::new()
