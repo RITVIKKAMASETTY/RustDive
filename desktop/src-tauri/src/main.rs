@@ -18,7 +18,8 @@ fn main() {
             agent::start,
             agent::stop,
             api_key::save_key,
-            setup::setup
+            setup::setup,
+            setup::open_settings
         ])
         .run(tauri::generate_context!())
         .expect("could not start the window");
