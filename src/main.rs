@@ -6,6 +6,7 @@ mod memory;
 mod perception;
 mod safety;
 
+use agent::task::Mode;
 use anyhow::{Result, bail};
 use inference::groq::GroqClient;
 use std::env;
@@ -14,16 +15,31 @@ use std::env;
 async fn main() -> Result<()> {
     dotenvy::dotenv().ok();
 
-    let goal = env::args().skip(1).collect::<Vec<_>>().join(" ");
+    let mut words: Vec<String> = env::args().skip(1).collect();
+    let mode = if words.first().is_some_and(|word| word == "--text-only") {
+        words.remove(0);
+        Mode::TextOnly
+    } else {
+        Mode::Vision
+    };
+
+    let goal = words.join(" ");
     if goal.trim().is_empty() {
         bail!("Tell me what to do, for example: cargo run -- \"Open TextEdit\"");
     }
 
     println!("Goal: {goal}");
-    println!("Each step sends a screenshot of your main screen and the front window's text to Groq.");
+    match mode {
+        Mode::Vision => {
+            println!("Each step sends a screenshot of your main screen and the front window's text to Groq.");
+        }
+        Mode::TextOnly => {
+            println!("Each step sends the front window's text to Groq, but no screenshots.");
+        }
+    }
     println!("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
 
     let groq = GroqClient::from_env()?;
 
-    agent::task::run_task(&groq, &goal).await
+    agent::task::run_task(&groq, &goal, mode).await
 }

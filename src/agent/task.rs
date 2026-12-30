@@ -23,8 +23,16 @@ const MAX_STEPS: u32 = 15;
 const MAX_FAILURES_IN_A_ROW: u32 = 3;
 const IMAGE_WIDTH: u32 = 1280;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Mode {
+    /// Sends the AI a screenshot and the element list.
+    Vision,
+    /// Sends only the element list. Screenshots never leave this Mac.
+    TextOnly,
+}
+
 /// Works on the goal one action at a time: look, decide, check, ask, act, repeat.
-pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
+pub async fn run_task(groq: &GroqClient, goal: &str, mode: Mode) -> Result<()> {
     let mut enigo = Enigo::new(&Settings::default())?;
     let mut history = History::default();
     let mut failures = 0;
@@ -51,7 +59,8 @@ pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
 
         // Decide
         println!("\nStep {step}: thinking... ({} elements)", ui.elements.len());
-        let decision = match decide(groq, goal, &history.to_prompt(), &shot, &ui).await {
+        let visible = (mode == Mode::Vision).then_some(&shot);
+        let decision = match decide(groq, goal, &history.to_prompt(), visible, &ui).await {
             Ok(decision) => decision,
             Err(error) => {
                 println!("  Problem: {error:#}");
@@ -66,7 +75,7 @@ pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
         println!("  Reason: {}\n  Action: {description}", decision.reason);
 
         // Check
-        if let Err(error) = check(&action, &ui) {
+        if let Err(error) = check(&action, &ui, mode) {
             println!("  Rejected: {error}");
             history.add(format!("{description}: rejected, {error}"));
             failures += 1;
@@ -127,8 +136,16 @@ fn describe_change(change: Change) -> &'static str {
     }
 }
 
-fn check(action: &Action, ui: &UiTree) -> Result<()> {
+fn check(action: &Action, ui: &UiTree, mode: Mode) -> Result<()> {
     validate(action)?;
+
+    let uses_position = matches!(
+        action,
+        Action::Click { .. } | Action::DoubleClick { .. } | Action::RightClick { .. }
+    );
+    if mode == Mode::TextOnly && uses_position {
+        bail!("positions cannot be used without a screenshot");
+    }
 
     if let Action::ClickElement { id } = action {
         ui.get(*id)?;
@@ -147,4 +164,24 @@ fn describe(action: &Action, ui: &UiTree) -> String {
     }
 
     action.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_only_mode_refuses_guessed_positions() {
+        let click = Action::Click { x: 500, y: 500 };
+
+        assert!(check(&click, &UiTree::default(), Mode::Vision).is_ok());
+        assert!(check(&click, &UiTree::default(), Mode::TextOnly).is_err());
+    }
+
+    #[test]
+    fn refuses_elements_that_are_not_in_the_list() {
+        let click = Action::ClickElement { id: 1 };
+
+        assert!(check(&click, &UiTree::default(), Mode::Vision).is_err());
+    }
 }
