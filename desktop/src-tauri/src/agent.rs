@@ -1,5 +1,6 @@
 //! Starts and stops the agent, which runs as a separate copy of this program.
 
+use crate::api_key::saved_key;
 use rustdive::worker::message::{Job, Message, Request};
 use std::{
     env,
@@ -33,12 +34,13 @@ impl Agent {
 
 #[tauri::command]
 pub async fn start(app: AppHandle, agent: State<'_, Agent>, request: Request) -> Result<(), String> {
+    let job = Job { api_key: saved_key(), request };
+
     let mut running = agent.lock();
     if running.is_some() {
         return Err("The agent is already busy".to_string());
     }
 
-    let job = Job { api_key: None, request };
     let (worker, stdout) = launch(&job).map_err(|error| format!("Could not start the agent: {error}"))?;
     *running = Some(worker);
 

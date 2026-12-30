@@ -82,3 +82,8 @@ button.stop { border-color: var(--bad); color: var(--bad); }
 .history .note.bad, .result.bad { color: var(--bad); }
 .result { font-weight: 600; overflow-wrap: anywhere; }
 .result.good { color: var(--good); }
+
+.setup { padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.setup summary { font-weight: 600; }
+.setup form { margin-top: 10px; }
+.setup form > label:first-child { font-size: 14px; font-weight: 500; }

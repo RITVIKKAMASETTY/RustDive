@@ -1,4 +1,6 @@
 mod agent;
+mod api_key;
+mod setup;
 
 use std::env;
 
@@ -12,7 +14,12 @@ fn main() {
 
     tauri::Builder::default()
         .manage(agent::Agent::default())
-        .invoke_handler(tauri::generate_handler![agent::start, agent::stop])
+        .invoke_handler(tauri::generate_handler![
+            agent::start,
+            agent::stop,
+            api_key::save_key,
+            setup::setup
+        ])
         .run(tauri::generate_context!())
         .expect("could not start the window");
 }

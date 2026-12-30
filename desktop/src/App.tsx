@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { type FormEvent, useEffect, useReducer, useState } from "react";
 import { History } from "./History";
 import type { Message, Mode, Request } from "./messages";
+import { Setup } from "./Setup";
 import { initialState, update } from "./state";
 
 const STATUS_TEXT = {
@@ -46,6 +47,7 @@ export function App() {
 
   return (
     <main>
+      {!busy && <Setup />}
       <form onSubmit={submit}>
         <label htmlFor="goal">What should I do?</label>
         <textarea
