@@ -8,7 +8,10 @@ use super::{
 use crate::{
     capture::{screenshot::Screenshot, settle::wait_until_still},
     executor::run::run_action,
-    inference::groq::GroqClient,
+    inference::{
+        error::{GroqError, MAX_WAIT},
+        groq::{GroqClient, Patience},
+    },
     perception::tree::UiTree,
     safety::{
         confirm::{Answer, ask_user},
@@ -20,8 +23,14 @@ use enigo::{Enigo, Settings};
 use std::time::Duration;
 use tokio::time::sleep;
 
+/// Rather than wait longer than this for the vision model, ask the text model.
+const MAX_WAIT_FOR_VISION: Duration = Duration::from_secs(3);
+/// With fewer elements than this, only the picture says what's on the screen.
+const ENOUGH_ELEMENTS: usize = 10;
+
 /// Chooses the next action. The real one is an AI model; tests use a fixed list.
 pub(crate) trait Brain {
+    /// Also returns the mode really used, because positions can't be trusted without a picture.
     async fn decide(
         &self,
         goal: &str,
@@ -30,7 +39,7 @@ pub(crate) trait Brain {
         ui: &UiTree,
         mode: Mode,
         report: &dyn Fn(Event),
-    ) -> Result<Decision>;
+    ) -> Result<(Decision, Mode)>;
 }
 
 /// Everything outside the agent: the screen, the mouse and keyboard, and the user.
@@ -58,11 +67,31 @@ impl Brain for GroqClient {
         ui: &UiTree,
         mode: Mode,
         report: &dyn Fn(Event),
-    ) -> Result<Decision> {
-        let visible = (mode == Mode::Vision).then_some(shot);
+    ) -> Result<(Decision, Mode)> {
+        let on_wait = |seconds| report(Event::Waiting { seconds });
+        let patient = Patience { max_wait: MAX_WAIT, on_wait: &on_wait };
+        let hurried = Patience { max_wait: MAX_WAIT_FOR_VISION, on_wait: &on_wait };
 
-        decide(self, goal, history, visible, ui, &|seconds| report(Event::Waiting { seconds })).await
+        if mode == Mode::Vision {
+            let can_do_without = ui.elements.len() >= ENOUGH_ELEMENTS;
+            let patience = if can_do_without { hurried } else { patient };
+
+            match decide(self, goal, history, Some(shot), ui, patience).await {
+                Ok(decision) => return Ok((decision, Mode::Vision)),
+                // Each model has its own limits, so the text model may still be free.
+                Err(error) if can_do_without && is_limit(&error) => report(Event::WithoutPicture),
+                Err(error) => return Err(error),
+            }
+        }
+
+        let decision = decide(self, goal, history, None, ui, patient).await?;
+
+        Ok((decision, Mode::TextOnly))
     }
+}
+
+fn is_limit(error: &anyhow::Error) -> bool {
+    matches!(error.downcast_ref(), Some(GroqError::Busy(_) | GroqError::DailyLimit(_)))
 }
 
 /// The user's real Mac.

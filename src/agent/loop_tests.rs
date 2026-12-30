@@ -21,11 +21,17 @@ use std::{
 struct Script {
     replies: RefCell<VecDeque<&'static str>>,
     seen: RefCell<Vec<String>>,
+    /// Pretends the vision model has reached its limit.
+    blind: bool,
 }
 
 impl Script {
     fn new(replies: &[&'static str]) -> Self {
-        Self { replies: RefCell::new(replies.iter().copied().collect()), seen: RefCell::default() }
+        Self {
+            replies: RefCell::new(replies.iter().copied().collect()),
+            seen: RefCell::default(),
+            blind: false,
+        }
     }
 }
 
@@ -36,14 +42,16 @@ impl Brain for Script {
         history: &str,
         _: &Screenshot,
         _: &UiTree,
-        _: Mode,
+        mode: Mode,
         _: &dyn Fn(Event),
-    ) -> Result<Decision> {
+    ) -> Result<(Decision, Mode)> {
         self.seen.borrow_mut().push(history.to_string());
         let action = self.replies.borrow_mut().pop_front().context("The AI is unreachable")?;
 
         // The same path as a real reply, so bad JSON fails here too.
-        Ok(serde_json::from_str(&format!(r#"{{"reason": "Because", "action": {action}}}"#))?)
+        let decision = serde_json::from_str(&format!(r#"{{"reason": "Because", "action": {action}}}"#))?;
+
+        Ok((decision, if self.blind { Mode::TextOnly } else { mode }))
     }
 }
 
@@ -202,6 +210,19 @@ async fn bad_actions_are_rejected_without_asking() {
     assert!(result.unwrap_err().to_string().contains("3 failures"));
     assert_eq!(events.iter().filter(|event| matches!(event, Event::Rejected(_))).count(), 3);
     assert!(mac.done.is_empty() && mac.asked == 0);
+}
+
+#[tokio::test]
+async fn never_clicks_a_position_it_could_not_see() {
+    let click = r#"{"type": "click", "x": 500, "y": 500}"#;
+    let mut brain = Script::new(&[click, DONE]);
+    brain.blind = true;
+    let mut mac = PretendMac::new(|| Answer::Allow);
+
+    let (_, events) = run(&brain, &mut mac).await;
+
+    assert!(mac.done.is_empty() && mac.asked == 0);
+    assert!(events.iter().any(|event| matches!(event, Event::Rejected(_))));
 }
 
 #[tokio::test]

@@ -78,6 +78,8 @@ function addToStep(step: Step, event: Exclude<AgentEvent, { type: "thinking" }>)
       return { ...step, ...event.data };
     case "waiting":
       return note("info", `Reached Groq's limit for now, waiting ${event.data.seconds}s`);
+    case "without_picture":
+      return note("info", "Vision limit reached, using only text for this step");
     case "asking":
       return { ...step, waiting: true };
     case "allowed":

@@ -40,7 +40,7 @@ impl Counter {
                 self.counts.skipped += 1;
                 self.stop_waiting(now);
             }
-            Event::Decided { .. } | Event::Effect(_) => {}
+            Event::WithoutPicture | Event::Decided { .. } | Event::Effect(_) => {}
         }
     }
 

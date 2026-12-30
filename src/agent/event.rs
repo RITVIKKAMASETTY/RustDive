@@ -9,6 +9,8 @@ pub enum Event {
     Decided { reason: String, action: String },
     /// Groq is busy or a limit was reached, so the agent waits before asking again.
     Waiting { seconds: u64 },
+    /// The vision model reached its limit, so this step uses only the text.
+    WithoutPicture,
     /// A pop-up is waiting for the user's answer.
     Asking,
     Allowed,
@@ -41,6 +43,7 @@ impl fmt::Display for Event {
             Event::Waiting { seconds } => {
                 write!(f, "  Reached Groq's limit for now, waiting {seconds}s")
             }
+            Event::WithoutPicture => write!(f, "  Vision limit reached, using only text for this step"),
             Event::Asking => write!(f, "  Waiting for your answer in the pop-up"),
             Event::Allowed => write!(f, "  Allowed"),
             Event::Skipped => write!(f, "  Skipped"),

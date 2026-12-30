@@ -71,9 +71,9 @@ pub(super) async fn suggest_from(
     report: &dyn Fn(Event),
 ) -> Result<String> {
     let nothing_yet = History::default().to_prompt();
-    let decision = brain.decide(goal, &nothing_yet, shot, ui, mode, report).await?;
+    let (decision, seen_as) = brain.decide(goal, &nothing_yet, shot, ui, mode, report).await?;
 
-    let verdict = match check(&decision.action, ui, mode) {
+    let verdict = match check(&decision.action, ui, seen_as) {
         Ok(()) => "Next:   it would ask you, then do it. Nothing was done.".to_string(),
         Err(error) => format!("Next:   it would be rejected, because {error}. Nothing was done."),
     };
@@ -112,8 +112,9 @@ pub(super) async fn run_loop(
         report(Event::Thinking { step, elements: ui.elements.len() });
         let steps_so_far = history.to_prompt();
         let thinking = brain.decide(goal, &steps_so_far, &shot, &ui, mode, &report);
-        let decision = match world.unless_stopped(thinking).await? {
-            Ok(decision) => decision,
+        // `seen_as` is text only if the AI couldn't look at the picture this time.
+        let (decision, seen_as) = match world.unless_stopped(thinking).await? {
+            Ok(answer) => answer,
             Err(error) => {
                 report(Event::Problem(format!("{error:#}")));
                 history.add("Your last reply could not be used. Reply with one valid JSON action.");
@@ -130,7 +131,7 @@ pub(super) async fn run_loop(
         });
 
         // Check
-        if let Err(error) = check(&action, &ui, mode) {
+        if let Err(error) = check(&action, &ui, seen_as) {
             report(Event::Rejected(error.to_string()));
             history.add(format!("{description}: rejected, {error}"));
             failures += 1;

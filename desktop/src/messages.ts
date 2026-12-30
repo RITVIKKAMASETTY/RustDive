@@ -8,6 +8,7 @@ export type AgentEvent =
   | { type: "thinking"; data: { step: number; elements: number } }
   | { type: "decided"; data: { reason: string; action: string } }
   | { type: "waiting"; data: { seconds: number } }
+  | { type: "without_picture" }
   | { type: "asking" }
   | { type: "allowed" }
   | { type: "skipped" }

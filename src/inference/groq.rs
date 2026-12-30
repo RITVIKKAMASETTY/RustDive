@@ -27,8 +27,14 @@ const DEFAULT_SPEECH_MODEL: &str = "whisper-large-v3-turbo";
 
 const MAX_TRIES: u32 = 3;
 
-/// Called with the number of seconds each time a request has to wait for Groq.
-pub type OnWait<'a> = &'a dyn Fn(u64);
+/// What to do when Groq says to wait.
+#[derive(Clone, Copy)]
+pub struct Patience<'a> {
+    /// Rather give up than wait longer than this.
+    pub max_wait: Duration,
+    /// Called with the number of seconds each time a request has to wait.
+    pub on_wait: &'a dyn Fn(u64),
+}
 
 /// Holds one HTTP client so every request can reuse the same connection.
 pub struct GroqClient {
@@ -94,7 +100,7 @@ impl GroqClient {
         self.send(json!({
             "model": self.model,
             "messages": [{ "role": "user", "content": prompt }]
-        }), &|_| {})
+        }), Patience { max_wait: MAX_WAIT, on_wait: &|_| {} })
         .await
     }
 
@@ -103,7 +109,7 @@ impl GroqClient {
         &self,
         system: &str,
         prompt: &str,
-        on_wait: OnWait<'_>,
+        patience: Patience<'_>,
     ) -> Result<T> {
         let answer = self
             .send(json!({
@@ -113,7 +119,7 @@ impl GroqClient {
                     { "role": "system", "content": system },
                     { "role": "user", "content": prompt }
                 ]
-            }), on_wait)
+            }), patience)
             .await?;
 
         parse_json(&answer)
@@ -125,7 +131,7 @@ impl GroqClient {
         system: &str,
         prompt: &str,
         jpeg: &[u8],
-        on_wait: OnWait<'_>,
+        patience: Patience<'_>,
     ) -> Result<T> {
         let image_url = format!("data:image/jpeg;base64,{}", BASE64_STANDARD.encode(jpeg));
 
@@ -140,7 +146,7 @@ impl GroqClient {
                         { "type": "image_url", "image_url": { "url": image_url } }
                     ]}
                 ]
-            }), on_wait)
+            }), patience)
             .await?;
 
         parse_json(&answer)
@@ -169,8 +175,8 @@ impl GroqClient {
         Ok(text.trim().to_string())
     }
 
-    async fn send(&self, body: Value, on_wait: OnWait<'_>) -> Result<String> {
-        let answer = self.post_with_retries(&body, on_wait).await?;
+    async fn send(&self, body: Value, patience: Patience<'_>) -> Result<String> {
+        let answer = self.post_with_retries(&body, patience).await?;
 
         let content = answer["choices"][0]["message"]["content"]
             .as_str()
@@ -179,7 +185,7 @@ impl GroqClient {
         Ok(content.to_string())
     }
 
-    async fn post_with_retries(&self, body: &Value, on_wait: OnWait<'_>) -> Result<Value> {
+    async fn post_with_retries(&self, body: &Value, patience: Patience<'_>) -> Result<Value> {
         let mut attempt = 1;
 
         loop {
@@ -205,11 +211,11 @@ impl GroqClient {
                 Err(error) => error,
             };
             let wait = error.downcast_ref().and_then(|error| wait_time(error, attempt));
-            let Some(wait) = wait.filter(|_| attempt < MAX_TRIES) else {
+            let Some(wait) = wait.filter(|wait| attempt < MAX_TRIES && *wait <= patience.max_wait) else {
                 return Err(error);
             };
 
-            on_wait(wait.as_secs_f64().ceil() as u64);
+            (patience.on_wait)(wait.as_secs_f64().ceil() as u64);
             sleep(wait).await;
             attempt += 1;
         }
