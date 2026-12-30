@@ -46,7 +46,7 @@ pub async fn run_once(
         }
         // Giving up is a result too: the task wasn't done.
         Err(error) => {
-            println!("  Gave up: {error:#}");
+            report(&Event::Problem(format!("Gave up: {error:#}")));
             false
         }
     };

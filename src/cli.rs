@@ -8,6 +8,7 @@ pub const HELP: &str = "Usage:
   cargo run -- --bench              measure the agent on every benchmark task
   cargo run -- --bench open-app     measure it on one task
   cargo run -- --report             show the results so far
+  cargo run -- --log                show what happened in the last run
   cargo run -- --look               show what the agent sees, without doing anything
 
 Options:
@@ -19,6 +20,7 @@ Options:
 pub enum Command {
     Help,
     Look,
+    Log,
     Check,
     Run { goal: String, mode: Mode, speak: bool },
     Voice { mode: Mode, speak: bool },
@@ -41,6 +43,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
     for word in words {
         match word.as_str() {
             "--help" | "-h" => return Ok(Command::Help),
+            "--log" => return Ok(Command::Log),
             "--check" => return Ok(Command::Check),
             "--look" => look = true,
             "--bench" => bench = true,
@@ -111,6 +114,7 @@ mod tests {
     #[test]
     fn reads_options() {
         assert_eq!(read(&["--look"]).unwrap(), Command::Look);
+        assert_eq!(read(&["--log"]).unwrap(), Command::Log);
         assert_eq!(read(&["--check"]).unwrap(), Command::Check);
         assert_eq!(read(&["--help"]).unwrap(), Command::Help);
         assert_eq!(

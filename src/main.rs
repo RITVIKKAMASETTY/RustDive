@@ -14,6 +14,7 @@ use rustdive::{
         task::{Task, load_tasks, new_code},
     },
     inference::groq::GroqClient,
+    log::{LOG_FILE, Log, read_last},
     safety::stop::StopButton,
     setup::check_setup,
     voice::{goal::listen_for_goal, speak::speak as say},
@@ -30,51 +31,67 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Look => look(),
+        Command::Log => {
+            println!("{}", read_last(Path::new(LOG_FILE))?);
+            Ok(())
+        }
         Command::Check => check().await,
         Command::Report => {
             println!("{}", to_table(&record::load(Path::new(RESULTS_FILE))?));
             Ok(())
         }
-        Command::Bench { task, mode } => bench(task.as_deref(), mode).await,
-        Command::Run { goal, mode, speak } => {
-            let groq = GroqClient::from_env()?;
-            run(&groq, &goal, mode, speak).await
-        }
-        Command::DryRun { goal, mode } => {
-            let groq = GroqClient::from_env()?;
-            explain_sending(mode);
-            wait_to_switch();
-            println!("{}", suggest(&groq, &goal, mode, |event| println!("{event}")).await?);
-            Ok(())
-        }
-        Command::Voice { mode, speak } => {
-            let groq = GroqClient::from_env()?;
-
-            match listen_for_goal(&groq).await? {
-                Some(goal) => run(&groq, &goal, mode, speak).await,
-                None => {
-                    println!("Stopped by you");
-                    Ok(())
-                }
+        // Everything else uses the AI, so keep a log of it.
+        command => {
+            let log = Log::start(Path::new(LOG_FILE));
+            let result = use_ai(command, &log).await;
+            if let Err(error) = &result {
+                // Rust prints this one by itself.
+                log.note(&format!("Error: {error:?}"));
             }
+
+            result
         }
     }
 }
 
-async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool) -> Result<()> {
-    println!("Goal: {goal}");
-    explain(mode);
+async fn use_ai(command: Command, log: &Log) -> Result<()> {
+    let groq = GroqClient::from_env()?;
+
+    match command {
+        Command::Run { goal, mode, speak } => run(&groq, &goal, mode, speak, log).await,
+        Command::Bench { task, mode } => bench(&groq, task.as_deref(), mode, log).await,
+        Command::DryRun { goal, mode } => {
+            log.say(format!("Dry run, goal: {goal}"));
+            explain_sending(mode, log);
+            wait_to_switch();
+            log.say(suggest(&groq, &goal, mode, |event| log.say(event)).await?);
+            Ok(())
+        }
+        Command::Voice { mode, speak } => match listen_for_goal(&groq).await? {
+            Some(goal) => run(&groq, &goal, mode, speak, log).await,
+            None => {
+                log.say("Stopped by you");
+                Ok(())
+            }
+        },
+        _ => unreachable!("main handles everything that doesn't need the AI"),
+    }
+}
+
+async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool, log: &Log) -> Result<()> {
+    log.say(format!("Goal: {goal}"));
+    explain(mode, log);
 
     let stop = StopButton::default();
     tokio::spawn(stop_on_ctrl_c(stop.clone()));
 
-    let result = run_task(groq, goal, mode, &stop, |event| println!("{event}")).await;
+    let result = run_task(groq, goal, mode, &stop, |event| log.say(event)).await;
 
     if let Ok(outcome) = &result {
-        println!("\n{outcome}");
+        log.say(format!("\n{outcome}"));
     }
 
-    println!("\nUsed {}\n{}", groq.usage(), groq.allowance());
+    log.say(format!("\nUsed {}\n{}", groq.usage(), groq.allowance()));
 
     if speak {
         let words = match &result {
@@ -83,7 +100,7 @@ async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool) -> Result<(
         };
         // Losing the voice shouldn't hide the real result.
         if let Err(error) = say(&words) {
-            println!("{error:#}");
+            log.say(format!("{error:#}"));
         }
     }
 
@@ -91,61 +108,60 @@ async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool) -> Result<(
 }
 
 /// Says what will be sent to Groq, and how to stop.
-fn explain(mode: Mode) {
-    explain_sending(mode);
-    println!("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
+fn explain(mode: Mode, log: &Log) {
+    explain_sending(mode, log);
+    log.say("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
 }
 
-fn explain_sending(mode: Mode) {
+fn explain_sending(mode: Mode, log: &Log) {
     match mode {
         Mode::Vision => {
-            println!("Each step sends a screenshot of your main screen and the text on it to Groq.");
+            log.say("Each step sends a screenshot of your main screen and the text on it to Groq.");
         }
         Mode::TextOnly => {
-            println!("Each step sends the text on your main screen to Groq, but no screenshots.");
+            log.say("Each step sends the text on your main screen to Groq, but no screenshots.");
         }
     }
 }
 
 /// Runs benchmark tasks one after another. The user still approves every action.
-async fn bench(name: Option<&str>, mode: Mode) -> Result<()> {
+async fn bench(groq: &GroqClient, name: Option<&str>, mode: Mode, log: &Log) -> Result<()> {
     let tasks = load_tasks(name)?;
-    let groq = GroqClient::from_env()?;
     let results = Path::new(RESULTS_FILE);
 
-    explain(mode);
-    println!("Allow every sensible action. The time you take to answer isn't counted.");
+    explain(mode, log);
+    log.say("Allow every sensible action. The time you take to answer isn't counted.");
 
     let stop = StopButton::default();
     tokio::spawn(stop_on_ctrl_c(stop.clone()));
 
     for task in tasks {
         let task = task.with_code(new_code());
-        println!("\n=== {} ===\nFirst: {}\nGoal:  {}\n", task.name, task.prepare, task.goal);
-        if !wait_until_prepared(&task, &stop)? {
+        log.say(format!("\n=== {} ===\nFirst: {}\nGoal:  {}\n", task.name, task.prepare, task.goal));
+        if !wait_until_prepared(&task, &stop, log)? {
             break;
         }
 
-        let Some(record) = run_once(&groq, &task, mode, &stop, |event| println!("{event}")).await? else {
-            println!("\nStopped by you, so this run wasn't saved");
+        let Some(record) = run_once(groq, &task, mode, &stop, |event| log.say(event)).await? else {
+            log.say("\nStopped by you, so this run wasn't saved");
             break;
         };
         record::save(&record, results)?;
         match &record.problem {
-            None => println!("\nPassed in {:.1}s", record.seconds),
-            Some(problem) => println!("\nNot passed: {problem}"),
+            None => log.say(format!("\nPassed in {:.1}s", record.seconds)),
+            Some(problem) => log.say(format!("\nNot passed: {problem}")),
         }
     }
 
-    println!("\n{}\n\n{}", to_table(&record::load(results)?), groq.allowance());
+    log.say(format!("\n{}\n\n{}", to_table(&record::load(results)?), groq.allowance()));
 
     Ok(())
 }
 
 /// Returns false if the user wants to finish instead.
-fn wait_until_prepared(task: &Task, stop: &StopButton) -> Result<bool> {
+fn wait_until_prepared(task: &Task, stop: &StopButton, log: &Log) -> Result<bool> {
     loop {
-        println!("Press Enter here to start, or type q and Enter to finish.");
+        log.say("Press Enter here to start, or type q and Enter to finish.");
 
         let mut answer = String::new();
         // Reading nothing at all means the input was closed, so there's nobody to ask.
@@ -158,7 +174,7 @@ fn wait_until_prepared(task: &Task, stop: &StopButton) -> Result<bool> {
         if open.is_empty() {
             return Ok(true);
         }
-        println!("{} is still open. Quit it with Command+Q first.", open.join(" and "));
+        log.say(format!("{} is still open. Quit it with Command+Q first.", open.join(" and ")));
     }
 }
 

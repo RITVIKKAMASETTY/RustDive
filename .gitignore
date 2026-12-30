@@ -5,4 +5,5 @@
 /desktop/dist/
 /desktop/src-tauri/gen/
 /models/
+/logs/
 /benchmarks/results.jsonl

@@ -7,6 +7,7 @@ pub mod bench;
 pub mod capture;
 pub mod executor;
 pub mod inference;
+pub mod log;
 pub mod memory;
 pub mod perception;
 pub mod safety;

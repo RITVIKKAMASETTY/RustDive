@@ -67,6 +67,7 @@ cargo run --release -- --dry-run "Open TextEdit"    # show the first action, but
 cargo run --release -- "Open TextEdit"
 cargo run --release -- --voice --speak    # say the task, hear the result
 cargo run --release -- --text-only "..."  # never send screenshots
+cargo run --release -- --log              # what happened in the last run
 cargo run --release -- --look             # show what the agent sees, without doing anything
 ```
 
@@ -102,6 +103,7 @@ or press Stop in the desktop app. It also stops after 15 steps or 3 failures in 
 
 - Each step sends Groq the text on your main screen and, unless you turn it off, a screenshot.
 - Common API key formats and card numbers are hidden in the text. **Screenshots are not censored.**
+- The last run's steps are saved on your Mac in `logs/last-run.txt`, including any text it typed.
 - Password fields marked as secure are never read.
 - Recordings are sent to Groq to be turned into text, and are never saved to disk.
 
