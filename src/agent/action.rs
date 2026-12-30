@@ -50,6 +50,10 @@ pub enum ShortcutName {
     Cut,
     Paste,
     Undo,
+    New,
+    NewTab,
+    Save,
+    Find,
     Spotlight,
 }
 
@@ -89,6 +93,17 @@ mod tests {
         let action: Action = serde_json::from_str(r#"{"type": "press_key", "key": "enter"}"#).unwrap();
 
         assert_eq!(action, Action::PressKey { key: KeyName::Enter });
+    }
+
+    #[test]
+    fn the_ai_is_told_about_every_shortcut() {
+        // The names listed in the instructions must all be ones we understand.
+        for name in ["select_all", "copy", "cut", "paste", "undo", "new", "new_tab", "save", "find", "spotlight"] {
+            let json = format!(r#"{{"type": "shortcut", "name": "{name}"}}"#);
+
+            assert!(serde_json::from_str::<Action>(&json).is_ok(), "{name}");
+            assert!(crate::agent::decide::SYSTEM_PROMPT.contains(name), "{name}");
+        }
     }
 
     #[test]

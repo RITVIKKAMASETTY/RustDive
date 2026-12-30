@@ -45,24 +45,29 @@ fn hold_and_tap(enigo: &mut Enigo, modifiers: &[Key], key: Key) -> Result<()> {
     press_key(enigo, key)
 }
 
+/// Presses Command and a letter.
+pub fn command(enigo: &mut Enigo, letter: char) -> Result<()> {
+    shortcut(enigo, &[Key::Meta], Key::Unicode(letter))
+}
+
 pub fn select_all(enigo: &mut Enigo) -> Result<()> {
-    shortcut(enigo, &[Key::Meta], Key::Unicode('a'))
+    command(enigo, 'a')
 }
 
 pub fn copy(enigo: &mut Enigo) -> Result<()> {
-    shortcut(enigo, &[Key::Meta], Key::Unicode('c'))
+    command(enigo, 'c')
 }
 
 pub fn cut(enigo: &mut Enigo) -> Result<()> {
-    shortcut(enigo, &[Key::Meta], Key::Unicode('x'))
+    command(enigo, 'x')
 }
 
 pub fn paste(enigo: &mut Enigo) -> Result<()> {
-    shortcut(enigo, &[Key::Meta], Key::Unicode('v'))
+    command(enigo, 'v')
 }
 
 pub fn undo(enigo: &mut Enigo) -> Result<()> {
-    shortcut(enigo, &[Key::Meta], Key::Unicode('z'))
+    command(enigo, 'z')
 }
 
 pub fn spotlight(enigo: &mut Enigo) -> Result<()> {
