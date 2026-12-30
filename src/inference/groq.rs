@@ -3,7 +3,11 @@ use anyhow::{Context, Result, bail};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use reqwest::{Response, StatusCode, header::RETRY_AFTER};
+use reqwest::{
+    Response, StatusCode,
+    header::RETRY_AFTER,
+    multipart::{Form, Part},
+};
 use std::{
     cell::Cell,
     env,
@@ -12,8 +16,10 @@ use std::{
 use tokio::time::sleep;
 
 const URL: &str = "https://api.groq.com/openai/v1/chat/completions";
+const SPEECH_URL: &str = "https://api.groq.com/openai/v1/audio/transcriptions";
 const DEFAULT_MODEL: &str = "openai/gpt-oss-20b";
 const DEFAULT_VISION_MODEL: &str = "qwen/qwen3.8-27b";
+const DEFAULT_SPEECH_MODEL: &str = "whisper-large-v3-turbo";
 
 const MAX_TRIES: u32 = 3;
 const MAX_WAIT: Duration = Duration::from_secs(30);
@@ -24,6 +30,7 @@ pub struct GroqClient {
     api_key: String,
     model: String,
     vision_model: String,
+    speech_model: String,
     usage: Cell<Usage>,
 }
 
@@ -37,6 +44,8 @@ impl GroqClient {
             model: env::var("GROQ_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.to_string()),
             vision_model: env::var("GROQ_VISION_MODEL")
                 .unwrap_or_else(|_| DEFAULT_VISION_MODEL.to_string()),
+            speech_model: env::var("GROQ_SPEECH_MODEL")
+                .unwrap_or_else(|_| DEFAULT_SPEECH_MODEL.to_string()),
             usage: Cell::default(),
         })
     }
@@ -96,17 +105,33 @@ impl GroqClient {
         parse_json(&answer)
     }
 
+    /// Turns a WAV recording into text.
+    pub async fn transcribe(&self, wav: Vec<u8>) -> Result<String> {
+        let file = Part::bytes(wav).file_name("speech.wav").mime_str("audio/wav")?;
+        let form = Form::new()
+            .part("file", file)
+            .text("model", self.speech_model.clone())
+            .text("response_format", "json");
+
+        let response = self
+            .http
+            .post(SPEECH_URL)
+            .bearer_auth(&self.api_key)
+            .multipart(form)
+            .send()
+            .await
+            .context("Could not reach Groq")?;
+
+        let reply = read_reply(response).await?;
+        let text = reply["text"].as_str().context("Groq's reply had no text in it")?;
+
+        Ok(text.trim().to_string())
+    }
+
     async fn send(&self, body: Value) -> Result<String> {
         let started = Instant::now();
         let response = self.post_with_retries(&body).await?;
-        let status = response.status();
-        let body = response.text().await?;
-
-        if !status.is_success() {
-            bail!("Groq returned {status}: {body}");
-        }
-
-        let answer: Value = serde_json::from_str(&body)?;
+        let answer = read_reply(response).await?;
 
         let mut usage = self.usage.get();
         usage.add(&answer, started.elapsed());
@@ -150,6 +175,18 @@ impl GroqClient {
             attempt += 1;
         }
     }
+}
+
+/// Reads the JSON Groq sent back, or its explanation of what went wrong.
+async fn read_reply(response: Response) -> Result<Value> {
+    let status = response.status();
+    let body = response.text().await?;
+
+    if !status.is_success() {
+        bail!("Groq returned {status}: {body}");
+    }
+
+    Ok(serde_json::from_str(&body)?)
 }
 
 /// Being too fast or a problem on Groq's side can fix itself. A wrong key can't.
