@@ -1,0 +1,88 @@
+import type { AgentEvent, Message } from "./messages";
+
+export type Step = {
+  number: number;
+  reason?: string;
+  action?: string;
+  notes: { kind: "info" | "bad"; text: string }[];
+};
+
+export type State = {
+  status: "idle" | "listening" | "working" | "stopping";
+  goal: string;
+  steps: Step[];
+  usage?: string;
+  result?: { kind: "good" | "neutral" | "bad"; text: string };
+};
+
+export type Update =
+  | { type: "goal"; goal: string }
+  | { type: "started"; status: "listening" | "working" }
+  | { type: "stopping" }
+  | { type: "message"; message: Message };
+
+export const initialState: State = { status: "idle", goal: "", steps: [] };
+
+export function update(state: State, change: Update): State {
+  switch (change.type) {
+    case "goal":
+      return { ...state, goal: change.goal };
+    case "started":
+      return { status: change.status, goal: state.goal, steps: [] };
+    case "stopping":
+      return state.status === "idle" ? state : { ...state, status: "stopping" };
+    case "message":
+      return receive(state, change.message);
+  }
+}
+
+function receive(state: State, message: Message): State {
+  switch (message.type) {
+    case "event":
+      return { ...state, steps: addEvent(state.steps, message.data) };
+    case "usage":
+      return { ...state, usage: message.data };
+    case "heard":
+      return { ...state, status: "idle", goal: message.data };
+    case "finished":
+      return { ...state, status: "idle", result: { kind: "good", text: message.data } };
+    case "stopped":
+      return { ...state, status: "idle", result: { kind: "neutral", text: "Stopped" } };
+    case "failed":
+      return { ...state, status: "idle", result: { kind: "bad", text: message.data } };
+  }
+}
+
+function addEvent(steps: Step[], event: AgentEvent): Step[] {
+  if (event.type === "thinking") {
+    return [...steps, { number: event.data.step, notes: [] }];
+  }
+
+  // Everything else belongs to the step that's in progress.
+  const current = steps.at(-1);
+  if (!current) return steps;
+
+  return [...steps.slice(0, -1), addToStep(current, event)];
+}
+
+function addToStep(step: Step, event: Exclude<AgentEvent, { type: "thinking" }>): Step {
+  const note = (kind: "info" | "bad", text: string) => ({
+    ...step,
+    notes: [...step.notes, { kind, text }],
+  });
+
+  switch (event.type) {
+    case "decided":
+      return { ...step, ...event.data };
+    case "effect":
+      return note("info", `Result: ${event.data}`);
+    case "skipped":
+      return note("info", "You skipped this");
+    case "rejected":
+      return note("bad", `Not allowed: ${event.data}`);
+    case "failed":
+      return note("bad", `Didn't work: ${event.data}`);
+    case "problem":
+      return note("bad", event.data);
+  }
+}
