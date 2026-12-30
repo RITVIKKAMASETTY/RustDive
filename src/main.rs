@@ -1,15 +1,22 @@
 mod capture;
 mod executor;
 
-use anyhow::Result;
-use enigo::{Enigo, Settings};
-use std::fs;
+use anyhow::{Context, Result};
+use std::{fs, time::Duration};
 
 fn main() -> Result<()> {
-    let shot = capture::screenshot::capture_screen()?;
-    let (width, height) = shot.image.dimensions();
+    let mut latest = None;
 
-    println!("Captured {width} x {height} pixels, scale {}", shot.scale);
+    capture::continuous::capture_frames(10, Duration::from_millis(500), |number, shot, took| {
+        let megabytes = shot.image.as_raw().len() as f64 / 1_000_000.0;
+        println!("Frame {number}: {} ms, {megabytes:.1} MB", took.as_millis());
+
+        latest = Some(shot);
+
+        Ok(())
+    })?;
+
+    let shot = latest.context("No frames were captured")?;
 
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/screenshots");
     fs::create_dir_all(folder)?;
@@ -17,13 +24,7 @@ fn main() -> Result<()> {
     let path = format!("{folder}/screenshot.png");
     shot.image.save(&path)?;
 
-    println!("Saved to {path}");
-
-    let (x, y) = shot.to_mouse(width / 2, height / 2)?;
-    println!("Moving mouse to the screen centre: ({x}, {y})");
-
-    let mut enigo = Enigo::new(&Settings::default())?;
-    executor::mouse::move_mouse(&mut enigo, x, y)?;
+    println!("Saved the last frame to {path}");
 
     Ok(())
 }
