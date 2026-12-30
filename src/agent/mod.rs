@@ -7,4 +7,6 @@ pub mod timing;
 mod world;
 
 #[cfg(test)]
+mod live_tests;
+#[cfg(test)]
 mod loop_tests;
