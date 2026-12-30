@@ -36,7 +36,7 @@ async fn do_job() -> Result<Message> {
         Request::Listen => Ok(Message::Heard(listen_once(&groq).await?)),
         Request::Run { goal, mode } => {
             let result = run_task(&groq, &goal, mode, &stop, |event| send(&Message::Event(event))).await;
-            send(&Message::Usage(groq.usage().to_string()));
+            send(&Message::Usage(format!("{}. {}", groq.usage(), groq.allowance())));
 
             Ok(match result {
                 Ok(Outcome::Finished(summary)) => Message::Finished(summary),

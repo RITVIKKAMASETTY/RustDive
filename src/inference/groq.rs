@@ -1,4 +1,5 @@
 use super::{
+    allowance::Allowance,
     error::{GroqError, MAX_WAIT},
     usage::Usage,
 };
@@ -12,7 +13,7 @@ use reqwest::{
     multipart::{Form, Part},
 };
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     env,
     time::{Duration, Instant},
 };
@@ -44,6 +45,7 @@ pub struct GroqClient {
     vision_model: String,
     speech_model: String,
     usage: Cell<Usage>,
+    allowance: RefCell<Allowance>,
 }
 
 impl GroqClient {
@@ -63,6 +65,7 @@ impl GroqClient {
             speech_model: env::var("GROQ_SPEECH_MODEL")
                 .unwrap_or_else(|_| DEFAULT_SPEECH_MODEL.to_string()),
             usage: Cell::default(),
+            allowance: RefCell::default(),
         })
     }
 
@@ -93,6 +96,21 @@ impl GroqClient {
 
     pub fn usage(&self) -> Usage {
         self.usage.get()
+    }
+
+    pub fn allowance(&self) -> Allowance {
+        self.allowance.borrow().clone()
+    }
+
+    fn note_allowance(&self, model: &str, response: &Response) {
+        let header = |name| response.headers().get(name).and_then(|value| value.to_str().ok());
+
+        // Despite their short names, Groq documents these two as daily numbers.
+        self.allowance.borrow_mut().update(
+            model,
+            header("x-ratelimit-remaining-requests"),
+            header("x-ratelimit-limit-requests"),
+        );
     }
 
     /// Asks a question and returns the answer as plain text.
@@ -198,6 +216,8 @@ impl GroqClient {
                 .send()
                 .await
                 .context("Could not reach Groq")?;
+
+            self.note_allowance(body["model"].as_str().unwrap_or_default(), &response);
 
             let error = match read_reply(response).await {
                 Ok(reply) => {

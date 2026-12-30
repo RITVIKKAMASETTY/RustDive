@@ -74,7 +74,7 @@ async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool) -> Result<(
         println!("\n{outcome}");
     }
 
-    println!("\nUsed {}", groq.usage());
+    println!("\nUsed {}\n{}", groq.usage(), groq.allowance());
 
     if speak {
         let words = match &result {
@@ -139,7 +139,7 @@ async fn bench(name: Option<&str>, mode: Mode) -> Result<()> {
         println!("\n{} in {:.1}s", if record.passed { "Passed" } else { "Not passed" }, record.seconds);
     }
 
-    println!("\n{}", to_table(&record::load(results)?));
+    println!("\n{}\n\n{}", to_table(&record::load(results)?), groq.allowance());
 
     Ok(())
 }

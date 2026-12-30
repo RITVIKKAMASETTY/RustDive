@@ -54,11 +54,12 @@ pub async fn suggest(
     let suggestion = suggest_from(groq, &shot, &ui, goal, mode, &report).await?;
 
     Ok(format!(
-        "\nFront app: {}, {} elements\nLooking:   {}\n\n{suggestion}\n\nUsed {}",
+        "\nFront app: {}, {} elements\nLooking:   {}\n\n{suggestion}\n\nUsed {}\n{}",
         ui.app,
         ui.elements.len(),
         observer.timings,
         groq.usage(),
+        groq.allowance(),
     ))
 }
 
