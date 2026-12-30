@@ -12,7 +12,7 @@ use crate::{
     perception::tree::UiTree,
     safety::{
         confirm::{Answer, ask_user},
-        stop::{check_emergency_stop, unless_stopped},
+        stop::{StopButton, check_emergency_stop, unless_stopped},
         validate::validate,
     },
 };
@@ -38,6 +38,7 @@ pub async fn run_task(
     groq: &GroqClient,
     goal: &str,
     mode: Mode,
+    stop: &StopButton,
     report: impl Fn(Event),
 ) -> Result<Outcome> {
     let mut enigo = Enigo::new(&Settings::default())?;
@@ -51,7 +52,7 @@ pub async fn run_task(
         if failures >= MAX_FAILURES_IN_A_ROW {
             bail!("Stopped after {failures} failures in a row");
         }
-        check_emergency_stop(&enigo)?;
+        check_emergency_stop(&enigo, stop)?;
 
         // Look
         let (shot, ui) = observer.look()?;
@@ -66,7 +67,7 @@ pub async fn run_task(
         let visible = (mode == Mode::Vision).then_some(&shot);
         let steps_so_far = history.to_prompt();
         let thinking = decide(groq, goal, &steps_so_far, visible, &ui);
-        let decision = match unless_stopped(&enigo, thinking).await? {
+        let decision = match unless_stopped(&enigo, stop, thinking).await? {
             Ok(decision) => decision,
             Err(error) => {
                 report(Event::Problem(format!("{error:#}")));
@@ -110,7 +111,7 @@ pub async fn run_task(
             // Let the dialog close and the app underneath get its focus back.
             sleep(Duration::from_millis(500)).await;
         }
-        check_emergency_stop(&enigo)?;
+        check_emergency_stop(&enigo, stop)?;
 
         // Act
         match run_action(&mut enigo, &action, &shot, &ui) {

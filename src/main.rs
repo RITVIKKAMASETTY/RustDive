@@ -12,7 +12,8 @@ use agent::task::{Mode, run_task};
 use anyhow::Result;
 use cli::Command;
 use inference::groq::GroqClient;
-use std::{env, thread, time::Duration};
+use safety::stop::StopButton;
+use std::{env, process, thread, time::Duration};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -54,7 +55,10 @@ async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool) -> Result<(
     }
     println!("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
 
-    let result = run_task(groq, goal, mode, |event| println!("{event}")).await;
+    let stop = StopButton::default();
+    tokio::spawn(stop_on_ctrl_c(stop.clone()));
+
+    let result = run_task(groq, goal, mode, &stop, |event| println!("{event}")).await;
 
     if let Ok(outcome) = &result {
         println!("\n{outcome}");
@@ -74,6 +78,17 @@ async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool) -> Result<(
     }
 
     result.map(|_| ())
+}
+
+/// The first Ctrl+C stops the task tidily. A second one ends the program at once.
+async fn stop_on_ctrl_c(stop: StopButton) {
+    if tokio::signal::ctrl_c().await.is_ok() {
+        println!("\nStopping... press Ctrl+C again to force it.");
+        stop.press();
+    }
+    if tokio::signal::ctrl_c().await.is_ok() {
+        process::exit(130);
+    }
 }
 
 fn look() -> Result<()> {
