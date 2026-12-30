@@ -1,5 +1,5 @@
 use super::{ax::AxElement, element::UiElement, filter::is_useful, front_app::front_app};
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use std::time::{Duration, Instant};
 
 // Web pages can hold thousands of elements, so every direction has a limit.
@@ -15,7 +15,24 @@ pub struct LiveElement {
     handle: AxElement,
 }
 
+impl LiveElement {
+    /// Looks at the element again, because it may have moved or changed since the AI saw it.
+    pub fn current_centre(&self) -> Result<(i32, i32)> {
+        let now = describe(&self.handle).context("the element is no longer there")?;
+
+        if now.role != self.info.role || now.label != self.info.label {
+            bail!("the element has changed since it was chosen");
+        }
+        if now.frame.width < 2.0 || now.frame.height < 2.0 {
+            bail!("the element is hidden now");
+        }
+
+        Ok(now.frame.centre())
+    }
+}
+
 /// The useful elements in the front app's active window.
+#[derive(Default)]
 pub struct UiTree {
     pub app: String,
     pub elements: Vec<LiveElement>,
@@ -35,6 +52,27 @@ impl UiTree {
             app: app.text("AXTitle").unwrap_or_default(),
             elements: walk(window, screen),
         })
+    }
+
+    /// Finds an element by the number the AI sees, which starts at 1.
+    pub fn get(&self, id: usize) -> Result<&LiveElement> {
+        id.checked_sub(1)
+            .and_then(|index| self.elements.get(index))
+            .with_context(|| format!("there is no element [{id}]"))
+    }
+
+    /// The numbered list shown to the AI.
+    pub fn to_prompt(&self) -> String {
+        if self.elements.is_empty() {
+            return "None available, use the screenshot.".to_string();
+        }
+
+        self.elements
+            .iter()
+            .enumerate()
+            .map(|(index, element)| element.info.to_line(index + 1))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 }
 
@@ -98,11 +136,31 @@ fn shorten(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::perception::element::Frame;
 
     #[test]
     fn shortens_long_text_safely() {
         assert_eq!(shorten("  Save  "), "Save");
         assert_eq!(shorten(&"é".repeat(100)).chars().count(), 81);
+    }
+
+    #[test]
+    fn numbers_elements_from_one() {
+        let info = UiElement {
+            role: "AXButton".to_string(),
+            label: "Save".to_string(),
+            value: String::new(),
+            frame: Frame { x: 0.0, y: 0.0, width: 10.0, height: 10.0 },
+        };
+        let tree = UiTree {
+            app: "Test".to_string(),
+            elements: vec![LiveElement { info, handle: AxElement::whole_system() }],
+        };
+
+        assert_eq!(tree.to_prompt(), "[1] Button \"Save\"");
+        assert_eq!(tree.get(1).unwrap().info.label, "Save");
+        assert!(tree.get(0).is_err());
+        assert!(tree.get(2).is_err());
     }
 
     /// Reads the real front window, so it only runs when asked for:

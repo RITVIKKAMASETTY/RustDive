@@ -36,6 +36,11 @@ pub fn validate(action: &Action) -> Result<()> {
                 bail!("waiting {seconds}s is over the {MAX_WAIT_SECONDS}s limit");
             }
         }
+        Action::ClickElement { id } => {
+            if *id == 0 {
+                bail!("element numbers start at 1");
+            }
+        }
         // These only allow values from a fixed list, so parsing already checked them.
         Action::PressKey { .. } | Action::Shortcut { .. } | Action::Done { .. } => {}
     }
@@ -56,6 +61,12 @@ mod tests {
         assert!(validate(&Action::Click { x: 0, y: 1000 }).is_ok());
         assert!(validate(&type_text("Rust documentation")).is_ok());
         assert!(validate(&Action::Scroll { amount: -5 }).is_ok());
+    }
+
+    #[test]
+    fn rejects_element_zero() {
+        assert!(validate(&Action::ClickElement { id: 0 }).is_err());
+        assert!(validate(&Action::ClickElement { id: 1 }).is_ok());
     }
 
     #[test]

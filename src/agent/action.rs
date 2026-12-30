@@ -15,6 +15,8 @@ pub struct Decision {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Action {
+    /// Clicks an element from the numbered list, which is more exact than a position.
+    ClickElement { id: usize },
     Click { x: u32, y: u32 },
     DoubleClick { x: u32, y: u32 },
     RightClick { x: u32, y: u32 },
@@ -53,6 +55,7 @@ pub enum ShortcutName {
 impl fmt::Display for Action {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            Action::ClickElement { id } => write!(f, "click element [{id}]"),
             Action::Click { x, y } => write!(f, "click at ({x}, {y})"),
             Action::DoubleClick { x, y } => write!(f, "double-click at ({x}, {y})"),
             Action::RightClick { x, y } => write!(f, "right-click at ({x}, {y})"),

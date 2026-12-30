@@ -2,17 +2,27 @@ use super::{keyboard, mouse};
 use crate::{
     agent::action::{Action, KeyName, ShortcutName},
     capture::screenshot::Screenshot,
+    perception::tree::UiTree,
     safety::validate::validate,
 };
 use anyhow::Result;
 use enigo::{Enigo, Key};
 use std::{thread, time::Duration};
 
-/// Carries out one action. `shot` is the screenshot the AI was looking at.
-pub fn run_action(enigo: &mut Enigo, action: &Action, shot: &Screenshot) -> Result<()> {
+/// Carries out one action. `shot` and `ui` are what the AI was looking at.
+pub fn run_action(
+    enigo: &mut Enigo,
+    action: &Action,
+    shot: &Screenshot,
+    ui: &UiTree,
+) -> Result<()> {
     validate(action)?;
 
     match action {
+        Action::ClickElement { id } => {
+            let (x, y) = ui.get(*id)?.current_centre()?;
+            mouse::click(enigo, x, y)
+        }
         Action::Click { x, y } => {
             let (x, y) = shot.grid_to_mouse(*x, *y)?;
             mouse::click(enigo, x, y)

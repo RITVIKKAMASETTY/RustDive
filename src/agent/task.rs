@@ -4,6 +4,7 @@ use crate::{
     executor::run::run_action,
     inference::groq::GroqClient,
     memory::history::History,
+    perception::tree::UiTree,
     safety::{
         confirm::{Answer, ask_user},
         stop::check_emergency_stop,
@@ -33,6 +34,7 @@ pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
 
         // Look
         let shot = capture_screen()?.shrink(IMAGE_WIDTH);
+        let ui = UiTree::default();
 
         // Decide
         println!("\nStep {step}: thinking...");
@@ -83,7 +85,7 @@ pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
         check_emergency_stop(&enigo)?;
 
         // Act
-        match run_action(&mut enigo, &action, &shot) {
+        match run_action(&mut enigo, &action, &shot, &ui) {
             Ok(()) => {
                 history.add(format!("{action}: performed"));
                 failures = 0;
