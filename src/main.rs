@@ -9,13 +9,17 @@ mod safety;
 use agent::task::Mode;
 use anyhow::{Result, bail};
 use inference::groq::GroqClient;
-use std::env;
+use std::{env, thread, time::Duration};
 
 #[tokio::main]
 async fn main() -> Result<()> {
     dotenvy::dotenv().ok();
 
     let mut words: Vec<String> = env::args().skip(1).collect();
+    if words.first().is_some_and(|word| word == "--look") {
+        return look();
+    }
+
     let mode = if words.first().is_some_and(|word| word == "--text-only") {
         words.remove(0);
         Mode::TextOnly
@@ -46,4 +50,11 @@ async fn main() -> Result<()> {
     println!("\nUsed {}", groq.usage());
 
     result
+}
+
+fn look() -> Result<()> {
+    println!("Looking in 3 seconds, switch to the app you want to check...");
+    thread::sleep(Duration::from_secs(3));
+
+    agent::observe::print_view()
 }

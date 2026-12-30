@@ -1,13 +1,10 @@
-use super::{action::Action, decide::decide};
+use super::{action::Action, decide::decide, observe::Observer};
 use crate::{
-    capture::{
-        diff::{Change, compare},
-        screenshot::capture_screen,
-    },
+    capture::diff::{Change, compare},
     executor::run::run_action,
     inference::groq::GroqClient,
     memory::history::History,
-    perception::{ocr::ScreenReader, tree::UiTree},
+    perception::tree::UiTree,
     safety::{
         confirm::{Answer, ask_user},
         stop::{check_emergency_stop, unless_stopped},
@@ -21,7 +18,6 @@ use tokio::time::sleep;
 
 const MAX_STEPS: u32 = 15;
 const MAX_FAILURES_IN_A_ROW: u32 = 3;
-const IMAGE_WIDTH: u32 = 1280;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -35,7 +31,7 @@ pub enum Mode {
 pub async fn run_task(groq: &GroqClient, goal: &str, mode: Mode) -> Result<()> {
     let mut enigo = Enigo::new(&Settings::default())?;
     let mut history = History::default();
-    let mut reader = ScreenReader::default();
+    let mut observer = Observer::default();
     let mut failures = 0;
     // The screen as it was before the last action, so we can see what that action did.
     let mut before_action = None;
@@ -47,23 +43,12 @@ pub async fn run_task(groq: &GroqClient, goal: &str, mode: Mode) -> Result<()> {
         check_emergency_stop(&enigo)?;
 
         // Look
-        // OCR needs the full-size picture, because small text is lost when shrinking.
-        let full_size = capture_screen()?;
-        let screen_text = reader.read(&full_size).unwrap_or_else(|error| {
-            println!("  Could not read the screen's text: {error:#}");
-            Vec::new()
-        });
-        let shot = full_size.shrink(IMAGE_WIDTH);
+        let (shot, ui) = observer.look()?;
         if let Some(before) = before_action.take() {
             let effect = describe_change(compare(&before, &shot.image));
             println!("  Effect: {effect}");
             history.add(format!("Effect of that action: {effect}"));
         }
-        let mut ui = UiTree::read(shot.mouse_size()).unwrap_or_else(|error| {
-            println!("  Could not read the window's elements: {error:#}");
-            UiTree::default()
-        });
-        ui.add_screen_text(screen_text);
 
         // Decide
         println!("\nStep {step}: thinking... ({} elements)", ui.elements.len());
