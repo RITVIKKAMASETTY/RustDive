@@ -1,7 +1,11 @@
 use crate::safety::validate::GRID_MAX;
 use anyhow::{Context, Result, bail};
 use core_graphics::access::ScreenCaptureAccess;
-use image::RgbaImage;
+use image::{
+    DynamicImage, RgbaImage,
+    codecs::jpeg::JpegEncoder,
+    imageops::{self, FilterType},
+};
 use xcap::Monitor;
 
 /// Without this permission macOS gives us only the wallpaper, with no error.
@@ -55,6 +59,32 @@ impl Screenshot {
 
         self.to_mouse(pixel_x, pixel_y)
     }
+
+    /// Makes the image narrower if needed, adjusting the scale so clicks still land correctly.
+    pub fn shrink(self, max_width: u32) -> Self {
+        let (width, height) = self.image.dimensions();
+        if width <= max_width {
+            return self;
+        }
+
+        let new_height = (height * max_width / width).max(1);
+
+        Self {
+            image: imageops::resize(&self.image, max_width, new_height, FilterType::Triangle),
+            scale: self.scale * f64::from(max_width) / f64::from(width),
+        }
+    }
+
+    /// Encodes the image as JPEG, which is far smaller than raw pixels.
+    pub fn to_jpeg(&self) -> Result<Vec<u8>> {
+        // JPEG has no transparency, so drop the alpha channel first.
+        let rgb = DynamicImage::ImageRgba8(self.image.clone()).to_rgb8();
+
+        let mut jpeg = Vec::new();
+        JpegEncoder::new_with_quality(&mut jpeg, 80).encode_image(&rgb)?;
+
+        Ok(jpeg)
+    }
 }
 
 pub fn capture_screen() -> Result<Screenshot> {
@@ -100,6 +130,21 @@ mod tests {
         assert_eq!(shot.grid_to_mouse(500, 500).unwrap(), (720, 450));
         assert_eq!(shot.grid_to_mouse(1000, 1000).unwrap(), (1439, 899));
         assert!(shot.grid_to_mouse(1001, 0).is_err());
+    }
+
+    #[test]
+    fn shrinking_does_not_move_clicks() {
+        let small = screenshot(2880, 1800, 2.0).shrink(1280);
+
+        assert_eq!(small.image.dimensions(), (1280, 800));
+        assert_eq!(small.grid_to_mouse(500, 500).unwrap(), (720, 450));
+    }
+
+    #[test]
+    fn jpeg_has_the_right_header() {
+        let jpeg = screenshot(64, 64, 1.0).to_jpeg().unwrap();
+
+        assert_eq!(&jpeg[..3], &[0xFF, 0xD8, 0xFF]);
     }
 
     #[test]
