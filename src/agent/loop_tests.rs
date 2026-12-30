@@ -3,7 +3,7 @@
 use super::{
     action::{Action, Decision},
     event::{Event, Outcome},
-    task::{Mode, run_loop},
+    task::{Mode, run_loop, suggest_from},
     world::{Brain, World},
 };
 use crate::{
@@ -121,6 +121,18 @@ async fn run(brain: &Script, mac: &mut PretendMac) -> (Result<Outcome>, Vec<Even
     let result = run_loop(brain, mac, "Say hello", Mode::Vision, report).await;
 
     (result, events.into_inner())
+}
+
+#[tokio::test]
+async fn a_suggestion_says_what_would_happen() {
+    let (shot, ui) = PretendMac::new(|| Answer::Allow).look().unwrap();
+    let brain = Script::new(&[TYPE, r#"{"type": "click_element", "id": 9}"#]);
+
+    let good = suggest_from(&brain, &shot, &ui, "Say hello", Mode::Vision).await.unwrap();
+    assert!(good.contains("type \"hello\"") && good.contains("ask you"), "{good}");
+
+    let bad = suggest_from(&brain, &shot, &ui, "Say hello", Mode::Vision).await.unwrap();
+    assert!(bad.contains("rejected"), "{bad}");
 }
 
 const TYPE: &str = r#"{"type": "type_text", "text": "hello"}"#;

@@ -1,10 +1,14 @@
 use super::{
     action::Action,
     event::{Event, Outcome},
+    observe::Observer,
     world::{Brain, Mac, World},
 };
 use crate::{
-    capture::diff::{Change, compare},
+    capture::{
+        diff::{Change, compare},
+        screenshot::Screenshot,
+    },
     inference::groq::GroqClient,
     memory::history::History,
     perception::tree::UiTree,
@@ -36,6 +40,31 @@ pub async fn run_task(
     report: impl Fn(Event),
 ) -> Result<Outcome> {
     run_loop(groq, &mut Mac::new(stop)?, goal, mode, report).await
+}
+
+/// Asks the AI for its first action, checks it, and describes it without doing it.
+pub async fn suggest(groq: &GroqClient, goal: &str, mode: Mode) -> Result<String> {
+    let (shot, ui) = Observer::default().look()?;
+
+    suggest_from(groq, &shot, &ui, goal, mode).await
+}
+
+pub(super) async fn suggest_from(
+    brain: &impl Brain,
+    shot: &Screenshot,
+    ui: &UiTree,
+    goal: &str,
+    mode: Mode,
+) -> Result<String> {
+    let nothing_yet = History::default().to_prompt();
+    let decision = brain.decide(goal, &nothing_yet, shot, ui, mode).await?;
+
+    let verdict = match check(&decision.action, ui, mode) {
+        Ok(()) => "It would ask you before doing this.".to_string(),
+        Err(error) => format!("It would be rejected: {error}"),
+    };
+
+    Ok(format!("Reason: {}\nAction: {}\n{verdict}", decision.reason, describe(&decision.action, ui)))
 }
 
 /// The loop itself. It only knows the outside through `brain` and `world`, so it can be tested.

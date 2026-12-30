@@ -11,6 +11,7 @@ pub const HELP: &str = "Usage:
   cargo run -- --look               show what the agent sees, without doing anything
 
 Options:
+  --dry-run      show the first action the AI would choose, without doing it
   --text-only    never send screenshots, only text
   --speak        say the result out loud";
 
@@ -21,6 +22,7 @@ pub enum Command {
     Check,
     Run { goal: String, mode: Mode, speak: bool },
     Voice { mode: Mode, speak: bool },
+    DryRun { goal: String, mode: Mode },
     Bench { task: Option<String>, mode: Mode },
     Report,
 }
@@ -31,6 +33,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
     let mut look = false;
     let mut voice = false;
     let mut bench = false;
+    let mut dry_run = false;
     let mut report = false;
     let mut speak = false;
     let mut goal = Vec::new();
@@ -41,6 +44,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
             "--check" => return Ok(Command::Check),
             "--look" => look = true,
             "--bench" => bench = true,
+            "--dry-run" => dry_run = true,
             "--report" => report = true,
             "--voice" => voice = true,
             "--speak" => speak = true,
@@ -61,6 +65,10 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
     }
 
     let goal = goal.join(" ").trim().to_string();
+    // Never let a dry run turn into a real one because of another option.
+    if dry_run && (bench || voice || speak) {
+        bail!("--dry-run only works with a typed task");
+    }
     if bench {
         if voice || speak {
             bail!("--bench can't be used with --voice or --speak");
@@ -75,6 +83,10 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
     }
     if goal.is_empty() {
         bail!("Tell me what to do\n\n{HELP}");
+    }
+
+    if dry_run {
+        return Ok(Command::DryRun { goal, mode });
     }
 
     Ok(Command::Run { goal, mode, speak })
@@ -119,6 +131,16 @@ mod tests {
             Command::Voice { mode: Mode::Vision, speak: true }
         );
         assert!(read(&["--voice", "Open TextEdit"]).is_err());
+    }
+
+    #[test]
+    fn a_dry_run_is_never_a_real_run() {
+        let goal = "Save".to_string();
+        assert_eq!(read(&["--dry-run", "Save"]).unwrap(), Command::DryRun { goal, mode: Mode::Vision });
+
+        assert!(read(&["--dry-run", "--voice"]).is_err());
+        assert!(read(&["--dry-run", "--bench"]).is_err());
+        assert!(read(&["--dry-run"]).is_err());
     }
 
     #[test]

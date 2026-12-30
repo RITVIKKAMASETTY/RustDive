@@ -63,6 +63,7 @@ GROQ_API_KEY=your_key
 
 ```bash
 cargo run --release -- --check            # check permissions, key and models
+cargo run --release -- --dry-run "Open TextEdit"    # show the first action, but do nothing
 cargo run --release -- "Open TextEdit"
 cargo run --release -- --voice --speak    # say the task, hear the result
 cargo run --release -- --text-only "..."  # never send screenshots

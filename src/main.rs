@@ -5,7 +5,7 @@ use cli::Command;
 use rustdive::{
     agent::{
         observe::print_view,
-        task::{Mode, run_task},
+        task::{Mode, run_task, suggest},
     },
     bench::{
         record::{self, RESULTS_FILE},
@@ -39,6 +39,13 @@ async fn main() -> Result<()> {
         Command::Run { goal, mode, speak } => {
             let groq = GroqClient::from_env()?;
             run(&groq, &goal, mode, speak).await
+        }
+        Command::DryRun { goal, mode } => {
+            let groq = GroqClient::from_env()?;
+            explain_sending(mode);
+            wait_to_switch();
+            println!("{}", suggest(&groq, &goal, mode).await?);
+            Ok(())
         }
         Command::Voice { mode, speak } => {
             let groq = GroqClient::from_env()?;
@@ -85,6 +92,11 @@ async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool) -> Result<(
 
 /// Says what will be sent to Groq, and how to stop.
 fn explain(mode: Mode) {
+    explain_sending(mode);
+    println!("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
+}
+
+fn explain_sending(mode: Mode) {
     match mode {
         Mode::Vision => {
             println!("Each step sends a screenshot of your main screen and the text on it to Groq.");
@@ -93,7 +105,6 @@ fn explain(mode: Mode) {
             println!("Each step sends the text on your main screen to Groq, but no screenshots.");
         }
     }
-    println!("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
 }
 
 /// Runs benchmark tasks one after another. The user still approves every action.
@@ -159,8 +170,12 @@ async fn check() -> Result<()> {
 }
 
 fn look() -> Result<()> {
-    println!("Looking in 3 seconds, switch to the app you want to check...");
-    thread::sleep(Duration::from_secs(3));
+    wait_to_switch();
 
     print_view()
+}
+
+fn wait_to_switch() {
+    println!("Looking in 3 seconds, switch to the app you want to use...");
+    thread::sleep(Duration::from_secs(3));
 }
