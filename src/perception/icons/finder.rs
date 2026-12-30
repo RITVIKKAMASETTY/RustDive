@@ -38,9 +38,13 @@ pub struct IconFinder {
 }
 
 impl IconFinder {
+    pub fn is_available() -> bool {
+        models_folder().join("models/detector").exists()
+    }
+
     /// Returns `None` if the models haven't been downloaded, because they're optional.
     pub fn start() -> Option<Self> {
-        if !models_folder().join("models/detector").exists() {
+        if !Self::is_available() {
             return None;
         }
 

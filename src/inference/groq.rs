@@ -17,6 +17,7 @@ use tokio::time::sleep;
 
 const URL: &str = "https://api.groq.com/openai/v1/chat/completions";
 const SPEECH_URL: &str = "https://api.groq.com/openai/v1/audio/transcriptions";
+const MODELS_URL: &str = "https://api.groq.com/openai/v1/models";
 const DEFAULT_MODEL: &str = "openai/gpt-oss-20b";
 const DEFAULT_VISION_MODEL: &str = "qwen/qwen3.8-27b";
 const DEFAULT_SPEECH_MODEL: &str = "whisper-large-v3-turbo";
@@ -57,6 +58,26 @@ impl GroqClient {
     /// The model that answers questions with or without a picture.
     pub fn model(&self, with_picture: bool) -> &str {
         if with_picture { &self.vision_model } else { &self.model }
+    }
+
+    /// The models this program will use, and what for.
+    pub fn chosen_models(&self) -> [(&'static str, &str); 3] {
+        [("Text", &self.model), ("Vision", &self.vision_model), ("Speech", &self.speech_model)]
+    }
+
+    /// Asks Groq which models this key can use. Free, and sends nothing but the key.
+    pub async fn available_models(&self) -> Result<Vec<String>> {
+        let response = self
+            .http
+            .get(MODELS_URL)
+            .bearer_auth(&self.api_key)
+            .send()
+            .await
+            .context("Could not reach Groq")?;
+        let reply = read_reply(response).await?;
+        let models = reply["data"].as_array().context("Groq sent no list of models")?;
+
+        Ok(models.iter().filter_map(|model| model["id"].as_str().map(str::to_string)).collect())
     }
 
     pub fn usage(&self) -> Usage {

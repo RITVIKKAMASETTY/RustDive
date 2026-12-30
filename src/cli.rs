@@ -4,6 +4,7 @@ use anyhow::{Result, bail};
 pub const HELP: &str = "Usage:
   cargo run -- \"Open TextEdit\"      do a task
   cargo run -- --voice              say a task out loud
+  cargo run -- --check              check that everything is set up
   cargo run -- --bench              measure the agent on every benchmark task
   cargo run -- --bench open-app     measure it on one task
   cargo run -- --report             show the results so far
@@ -17,6 +18,7 @@ Options:
 pub enum Command {
     Help,
     Look,
+    Check,
     Run { goal: String, mode: Mode, speak: bool },
     Voice { mode: Mode, speak: bool },
     Bench { task: Option<String>, mode: Mode },
@@ -36,6 +38,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
     for word in words {
         match word.as_str() {
             "--help" | "-h" => return Ok(Command::Help),
+            "--check" => return Ok(Command::Check),
             "--look" => look = true,
             "--bench" => bench = true,
             "--report" => report = true,
@@ -96,6 +99,7 @@ mod tests {
     #[test]
     fn reads_options() {
         assert_eq!(read(&["--look"]).unwrap(), Command::Look);
+        assert_eq!(read(&["--check"]).unwrap(), Command::Check);
         assert_eq!(read(&["--help"]).unwrap(), Command::Help);
         assert_eq!(
             read(&["--text-only", "Save"]).unwrap(),

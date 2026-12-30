@@ -10,5 +10,6 @@ pub mod inference;
 pub mod memory;
 pub mod perception;
 pub mod safety;
+pub mod setup;
 pub mod voice;
 pub mod worker;

@@ -1,6 +1,6 @@
 mod cli;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use cli::Command;
 use rustdive::{
     agent::{
@@ -15,6 +15,7 @@ use rustdive::{
     },
     inference::groq::GroqClient,
     safety::stop::StopButton,
+    setup::check_setup,
     voice::{goal::listen_for_goal, speak::speak as say},
 };
 use std::{env, io, path::Path, process, thread, time::Duration};
@@ -29,6 +30,7 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Look => look(),
+        Command::Check => check().await,
         Command::Report => {
             println!("{}", to_table(&record::load(Path::new(RESULTS_FILE))?));
             Ok(())
@@ -140,6 +142,20 @@ async fn stop_on_ctrl_c(stop: StopButton) {
     if tokio::signal::ctrl_c().await.is_ok() {
         process::exit(130);
     }
+}
+
+async fn check() -> Result<()> {
+    let checks = check_setup().await;
+    for check in &checks {
+        println!("{check}");
+    }
+
+    if checks.iter().any(|check| check.is_blocking()) {
+        bail!("Fix what's missing, then try again");
+    }
+    println!("\nEverything needed is ready.");
+
+    Ok(())
 }
 
 fn look() -> Result<()> {
