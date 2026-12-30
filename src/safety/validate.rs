@@ -3,6 +3,7 @@ use anyhow::{Result, bail};
 
 pub const GRID_MAX: u32 = 1000;
 const MAX_TEXT_LENGTH: usize = 500;
+const MAX_APP_NAME: usize = 60;
 const MAX_SCROLL: i32 = 20;
 const MAX_WAIT_SECONDS: u64 = 10;
 
@@ -24,6 +25,15 @@ pub fn validate(action: &Action) -> Result<()> {
             // A hidden newline would press Enter without being a press_key action.
             if text.chars().any(char::is_control) {
                 bail!("text contains newlines or control characters");
+            }
+        }
+        Action::OpenApp { name } => {
+            // No slashes, so it can only be the name of an installed app, not a file somewhere.
+            let is_allowed = |letter: char| letter.is_alphanumeric() || " .-+&'".contains(letter);
+            let starts_well = name.starts_with(char::is_alphanumeric);
+
+            if !starts_well || name.chars().count() > MAX_APP_NAME || !name.chars().all(is_allowed) {
+                bail!("{name:?} is not a valid app name");
             }
         }
         Action::Scroll { amount } => {
@@ -80,6 +90,18 @@ mod tests {
         assert!(validate(&type_text("")).is_err());
         assert!(validate(&type_text("ls\n")).is_err());
         assert!(validate(&type_text(&"a".repeat(501))).is_err());
+    }
+
+    #[test]
+    fn only_opens_apps_by_name() {
+        let open = |name: &str| validate(&Action::OpenApp { name: name.to_string() });
+
+        for name in ["TextEdit", "Visual Studio Code", "zoom.us", "1Password"] {
+            assert!(open(name).is_ok(), "{name}");
+        }
+        for name in ["", " ", "/tmp/Bad.app", "../Bad", "-n", "Text\nEdit", &"a".repeat(61)] {
+            assert!(open(name).is_err(), "{name:?}");
+        }
     }
 
     #[test]

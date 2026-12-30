@@ -17,6 +17,7 @@ pub struct Decision {
 pub enum Action {
     /// Clicks an element from the numbered list, which is more exact than a position.
     ClickElement { id: usize },
+    OpenApp { name: String },
     Click { x: u32, y: u32 },
     DoubleClick { x: u32, y: u32 },
     RightClick { x: u32, y: u32 },
@@ -56,6 +57,7 @@ impl fmt::Display for Action {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Action::ClickElement { id } => write!(f, "click element [{id}]"),
+            Action::OpenApp { name } => write!(f, "open the app \"{name}\""),
             Action::Click { x, y } => write!(f, "click at ({x}, {y})"),
             Action::DoubleClick { x, y } => write!(f, "double-click at ({x}, {y})"),
             Action::RightClick { x, y } => write!(f, "right-click at ({x}, {y})"),

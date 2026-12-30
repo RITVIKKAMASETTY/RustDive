@@ -1,4 +1,4 @@
-use super::{keyboard, mouse};
+use super::{app, keyboard, mouse};
 use crate::{
     agent::action::{Action, KeyName, ShortcutName},
     capture::{
@@ -31,6 +31,7 @@ pub fn run_action(
             let (x, y) = element.current_centre()?;
             mouse::click(enigo, x, y)
         }
+        Action::OpenApp { name } => app::open_app(name),
         Action::Click { x, y } => {
             let (x, y) = shot.grid_to_mouse(*x, *y)?;
             mouse::click(enigo, x, y)
