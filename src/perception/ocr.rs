@@ -1,5 +1,6 @@
 //! Reads text from an image with Apple Vision, entirely on this Mac.
 
+use super::element::{Frame, UiElement};
 use anyhow::{Result, anyhow};
 use image::{DynamicImage, ImageFormat, RgbaImage};
 use objc2::{AnyThread, rc::autoreleasepool};
@@ -21,6 +22,23 @@ pub struct TextLine {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+}
+
+impl TextLine {
+    /// Turns the line into an element. `screen` is the screen's size in mouse coordinates.
+    pub fn to_element(&self, screen: (f64, f64)) -> UiElement {
+        UiElement {
+            role: "ScreenText".to_string(),
+            label: self.text.clone(),
+            value: String::new(),
+            frame: Frame {
+                x: self.x * screen.0,
+                y: self.y * screen.1,
+                width: self.width * screen.0,
+                height: self.height * screen.1,
+            },
+        }
+    }
 }
 
 pub fn read_text(image: &RgbaImage) -> Result<Vec<TextLine>> {
@@ -95,6 +113,21 @@ mod tests {
         // "Hello RustDive" is near the top left, "Settings" near the bottom right.
         assert!(hello.x < 0.2 && hello.y < 0.3, "{hello:?}");
         assert!(settings.x > 0.6 && settings.y > 0.7, "{settings:?}");
+    }
+
+    #[test]
+    fn positions_become_mouse_coordinates() {
+        let line = TextLine {
+            text: "Settings".to_string(),
+            x: 0.5,
+            y: 0.25,
+            width: 0.1,
+            height: 0.02,
+        };
+        let element = line.to_element((1440.0, 900.0));
+
+        assert_eq!(element.label, "Settings");
+        assert_eq!(element.frame.centre(), (792, 234));
     }
 
     #[test]
