@@ -70,6 +70,9 @@ struct PretendMac {
     stop_after_asking: bool,
     /// The user switched to another app while the pop-up was open.
     switched: bool,
+    /// The numbers of the looks that fail, counting from 1.
+    bad_looks: std::ops::Range<u32>,
+    looks: u32,
     asked: u32,
     done: Vec<Action>,
     stopped: Cell<bool>,
@@ -82,6 +85,8 @@ impl PretendMac {
             works: true,
             stop_after_asking: false,
             switched: false,
+            bad_looks: 0..0,
+            looks: 0,
             asked: 0,
             done: Vec::new(),
             stopped: Cell::new(false),
@@ -91,6 +96,10 @@ impl PretendMac {
 
 impl World for PretendMac {
     fn look(&mut self) -> Result<(Screenshot, UiTree)> {
+        self.looks += 1;
+        if self.bad_looks.contains(&self.looks) {
+            bail!("no screen");
+        }
         let brightness = self.done.len() as u8 * 10;
         let image = RgbaImage::from_pixel(320, 200, Rgba([brightness; 4]));
 
@@ -228,6 +237,28 @@ async fn never_types_into_an_app_the_user_switched_to() {
     assert!(result.is_ok());
     assert!(events.contains(&Event::Failed("Mail is in front now".to_string())));
     assert!(brain.seen.borrow()[1].contains("Mail is in front now"));
+}
+
+#[tokio::test]
+async fn survives_a_hiccup_but_not_a_broken_screen() {
+    let after = |bad_looks| {
+        let mut mac = PretendMac::new(|| Answer::Allow);
+        mac.bad_looks = bad_looks;
+        mac
+    };
+
+    let mut hiccup = after(2..3);
+    let (result, _) = run(&Script::new(&[TYPE, DONE]), &mut hiccup).await;
+    assert!(result.is_ok() && hiccup.done.len() == 1);
+
+    let mut breaks = after(2..99);
+    let (result, _) = run(&Script::new(&[TYPE, DONE]), &mut breaks).await;
+    assert!(result.is_err() && breaks.looks == 4);
+
+    // Without permission there's no point in trying again.
+    let mut forbidden = after(1..99);
+    let (result, _) = run(&Script::new(&[DONE]), &mut forbidden).await;
+    assert!(result.is_err() && forbidden.looks == 1);
 }
 
 #[tokio::test]

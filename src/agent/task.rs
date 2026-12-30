@@ -102,7 +102,17 @@ pub(super) async fn run_loop(
         world.check_stop()?;
 
         // Look
-        let (shot, ui) = world.look()?;
+        let (shot, ui) = match world.look() {
+            Ok(view) => view,
+            // The first look failing means a permission is missing. Later on it can be a hiccup.
+            Err(error) if step == 1 => return Err(error),
+            Err(error) => {
+                report(Event::Problem(format!("Could not look at the screen: {error:#}")));
+                failures += 1;
+                world.pause(Duration::from_secs(1)).await;
+                continue;
+            }
+        };
         if let Some(before) = before_action.take() {
             let effect = describe_change(compare(&before, &shot.image));
             report(Event::Effect(effect.to_string()));
