@@ -18,13 +18,15 @@ use crate::{
 };
 use anyhow::{Result, bail};
 use enigo::{Enigo, Settings};
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tokio::time::sleep;
 
 const MAX_STEPS: u32 = 15;
 const MAX_FAILURES_IN_A_ROW: u32 = 3;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Mode {
     /// Sends the AI a screenshot and the element list.
     Vision,

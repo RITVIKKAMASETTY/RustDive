@@ -1,0 +1,62 @@
+//! What the desktop window and the agent say to each other, one line of JSON at a time.
+
+use crate::agent::{event::Event, task::Mode};
+use serde::{Deserialize, Serialize};
+
+/// The first line sent to the agent: what to do, and the key to use for Groq.
+#[derive(Serialize, Deserialize)]
+pub struct Job {
+    /// If missing, the agent looks in its environment and `.env` instead.
+    pub api_key: Option<String>,
+    pub request: Request,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Request {
+    Run { goal: String, mode: Mode },
+    /// Records one spoken task and returns its text.
+    Listen,
+}
+
+/// What the agent sends back.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "data", rename_all = "snake_case")]
+pub enum Message {
+    Event(Event),
+    Usage(String),
+    // Exactly one of these comes last.
+    Finished(String),
+    Heard(String),
+    Stopped,
+    Failed(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_job_survives_the_trip() {
+        let line = r#"{"api_key": null, "request": {"type": "run", "goal": "Save", "mode": "text_only"}}"#;
+        let job: Job = serde_json::from_str(line).unwrap();
+
+        assert!(job.api_key.is_none());
+        assert_eq!(job.request, Request::Run { goal: "Save".to_string(), mode: Mode::TextOnly });
+    }
+
+    /// The window's TypeScript types rely on these exact shapes.
+    #[test]
+    fn messages_have_a_stable_shape() {
+        let thinking = Message::Event(Event::Thinking { step: 1, elements: 40 });
+        assert_eq!(
+            serde_json::to_string(&thinking).unwrap(),
+            r#"{"type":"event","data":{"type":"thinking","data":{"step":1,"elements":40}}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Message::Event(Event::Skipped)).unwrap(),
+            r#"{"type":"event","data":{"type":"skipped"}}"#
+        );
+        assert_eq!(serde_json::to_string(&Message::Stopped).unwrap(), r#"{"type":"stopped"}"#);
+    }
+}

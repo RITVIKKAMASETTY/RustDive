@@ -10,3 +10,4 @@ pub mod memory;
 pub mod perception;
 pub mod safety;
 pub mod voice;
+pub mod worker;
