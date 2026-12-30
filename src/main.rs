@@ -3,6 +3,7 @@ mod capture;
 mod executor;
 mod inference;
 mod memory;
+mod perception;
 mod safety;
 
 use anyhow::{Result, bail};
