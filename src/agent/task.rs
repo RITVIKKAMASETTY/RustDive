@@ -10,7 +10,7 @@ use crate::{
     perception::{ocr::ScreenReader, tree::UiTree},
     safety::{
         confirm::{Answer, ask_user},
-        stop::check_emergency_stop,
+        stop::{check_emergency_stop, unless_stopped},
         validate::validate,
     },
 };
@@ -68,7 +68,9 @@ pub async fn run_task(groq: &GroqClient, goal: &str, mode: Mode) -> Result<()> {
         // Decide
         println!("\nStep {step}: thinking... ({} elements)", ui.elements.len());
         let visible = (mode == Mode::Vision).then_some(&shot);
-        let decision = match decide(groq, goal, &history.to_prompt(), visible, &ui).await {
+        let steps_so_far = history.to_prompt();
+        let thinking = decide(groq, goal, &steps_so_far, visible, &ui);
+        let decision = match unless_stopped(&enigo, thinking).await? {
             Ok(decision) => decision,
             Err(error) => {
                 println!("  Problem: {error:#}");
