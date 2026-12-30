@@ -39,7 +39,7 @@ pub async fn run_task(
 }
 
 /// The loop itself. It only knows the outside through `brain` and `world`, so it can be tested.
-async fn run_loop(
+pub(super) async fn run_loop(
     brain: &impl Brain,
     world: &mut impl World,
     goal: &str,

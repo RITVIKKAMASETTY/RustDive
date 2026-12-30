@@ -1,0 +1,222 @@
+//! Runs the whole loop with a pretend AI and a pretend Mac.
+
+use super::{
+    action::{Action, Decision},
+    event::{Event, Outcome},
+    task::{Mode, run_loop},
+    world::{Brain, World},
+};
+use crate::{
+    capture::screenshot::Screenshot, perception::tree::UiTree, safety::confirm::Answer,
+};
+use anyhow::{Context, Result, bail};
+use image::{Rgba, RgbaImage};
+use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+    time::Duration,
+};
+
+/// Gives fixed replies in order, and remembers the history it was shown each time.
+struct Script {
+    replies: RefCell<VecDeque<&'static str>>,
+    seen: RefCell<Vec<String>>,
+}
+
+impl Script {
+    fn new(replies: &[&'static str]) -> Self {
+        Self { replies: RefCell::new(replies.iter().copied().collect()), seen: RefCell::default() }
+    }
+}
+
+impl Brain for Script {
+    async fn decide(
+        &self,
+        _: &str,
+        history: &str,
+        _: &Screenshot,
+        _: &UiTree,
+        _: Mode,
+    ) -> Result<Decision> {
+        self.seen.borrow_mut().push(history.to_string());
+        let action = self.replies.borrow_mut().pop_front().context("The AI is unreachable")?;
+
+        // The same path as a real reply, so bad JSON fails here too.
+        Ok(serde_json::from_str(&format!(r#"{{"reason": "Because", "action": {action}}}"#))?)
+    }
+}
+
+/// A Mac whose screen changes with every action, and whose user always gives the same answer.
+struct PretendMac {
+    answer: fn() -> Answer,
+    works: bool,
+    /// Stops everything once the user has been asked, as if they pressed Stop just after Allow.
+    stop_after_asking: bool,
+    asked: u32,
+    done: Vec<Action>,
+    stopped: Cell<bool>,
+}
+
+impl PretendMac {
+    fn new(answer: fn() -> Answer) -> Self {
+        Self {
+            answer,
+            works: true,
+            stop_after_asking: false,
+            asked: 0,
+            done: Vec::new(),
+            stopped: Cell::new(false),
+        }
+    }
+}
+
+impl World for PretendMac {
+    fn look(&mut self) -> Result<(Screenshot, UiTree)> {
+        let brightness = self.done.len() as u8 * 10;
+        let image = RgbaImage::from_pixel(320, 200, Rgba([brightness; 4]));
+
+        Ok((Screenshot { image, scale: 1.0 }, UiTree::default()))
+    }
+
+    fn ask(&mut self, _: &str) -> Result<Answer> {
+        self.asked += 1;
+        self.stopped.set(self.stop_after_asking);
+
+        Ok((self.answer)())
+    }
+
+    fn act(&mut self, action: &Action, _: &Screenshot, _: &UiTree) -> Result<()> {
+        if !self.works {
+            bail!("nothing there");
+        }
+        self.done.push(action.clone());
+
+        Ok(())
+    }
+
+    fn check_stop(&self) -> Result<()> {
+        if self.stopped.get() {
+            bail!("Emergency stop");
+        }
+
+        Ok(())
+    }
+
+    async fn unless_stopped<T>(&self, work: impl Future<Output = T>) -> Result<T> {
+        self.check_stop()?;
+
+        Ok(work.await)
+    }
+
+    async fn pause(&self, _: Duration) {}
+
+    async fn settle(&self) -> Result<()> {
+        Ok(())
+    }
+}
+
+async fn run(brain: &Script, mac: &mut PretendMac) -> (Result<Outcome>, Vec<Event>) {
+    let events = RefCell::new(Vec::new());
+    let report = |event| events.borrow_mut().push(event);
+    let result = run_loop(brain, mac, "Say hello", Mode::Vision, report).await;
+
+    (result, events.into_inner())
+}
+
+const TYPE: &str = r#"{"type": "type_text", "text": "hello"}"#;
+const ENTER: &str = r#"{"type": "press_key", "key": "enter"}"#;
+const DONE: &str = r#"{"type": "done", "summary": "Said hello"}"#;
+
+#[tokio::test]
+async fn does_the_actions_in_order_and_finishes() {
+    let brain = Script::new(&[TYPE, ENTER, DONE]);
+    let mut mac = PretendMac::new(|| Answer::Allow);
+
+    let (result, _) = run(&brain, &mut mac).await;
+
+    assert_eq!(result.unwrap(), Outcome::Finished("Said hello".to_string()));
+    assert_eq!(mac.done.len(), 2);
+    assert_eq!(mac.done[0], Action::TypeText { text: "hello".to_string() });
+    assert_eq!(mac.asked, 2);
+
+    // The AI must be told what it did and what that changed.
+    let last = brain.seen.borrow().last().unwrap().clone();
+    assert!(last.contains("performed") && last.contains("the screen changed"), "{last}");
+}
+
+#[tokio::test]
+async fn a_refused_action_is_never_done() {
+    let brain = Script::new(&[TYPE, DONE]);
+    let mut mac = PretendMac::new(|| Answer::Skip);
+
+    let (result, events) = run(&brain, &mut mac).await;
+
+    assert!(result.is_ok() && mac.done.is_empty());
+    assert!(events.contains(&Event::Skipped));
+    assert!(brain.seen.borrow()[1].contains("refused"));
+}
+
+#[tokio::test]
+async fn stop_ends_the_task_at_once() {
+    let mut mac = PretendMac::new(|| Answer::Stop);
+    let (result, _) = run(&Script::new(&[TYPE, ENTER]), &mut mac).await;
+
+    assert_eq!(result.unwrap(), Outcome::StoppedByUser);
+    assert!(mac.done.is_empty() && mac.asked == 1);
+}
+
+#[tokio::test]
+async fn an_emergency_stop_beats_allow() {
+    let mut mac = PretendMac::new(|| Answer::Allow);
+    mac.stop_after_asking = true;
+
+    let (result, _) = run(&Script::new(&[TYPE]), &mut mac).await;
+
+    assert!(result.is_err() && mac.done.is_empty());
+}
+
+#[tokio::test]
+async fn bad_actions_are_rejected_without_asking() {
+    let off_the_screen = r#"{"type": "click", "x": 5000, "y": 1}"#;
+    let missing_element = r#"{"type": "click_element", "id": 9}"#;
+    let hidden_enter = r#"{"type": "type_text", "text": "ls\n"}"#;
+    let brain = Script::new(&[off_the_screen, missing_element, hidden_enter, DONE]);
+    let mut mac = PretendMac::new(|| Answer::Allow);
+
+    let (result, events) = run(&brain, &mut mac).await;
+
+    // Three failures in a row end the task before the AI can say it's done.
+    assert!(result.unwrap_err().to_string().contains("3 failures"));
+    assert_eq!(events.iter().filter(|event| matches!(event, Event::Rejected(_))).count(), 3);
+    assert!(mac.done.is_empty() && mac.asked == 0);
+}
+
+#[tokio::test]
+async fn gives_up_when_nothing_works() {
+    let mut mac = PretendMac::new(|| Answer::Allow);
+    mac.works = false;
+    let (result, _) = run(&Script::new(&[TYPE; 20]), &mut mac).await;
+    assert!(result.is_err() && mac.asked == 3);
+
+    // An unreachable AI counts too.
+    let mut mac = PretendMac::new(|| Answer::Allow);
+    let (result, _) = run(&Script::new(&[]), &mut mac).await;
+    assert!(result.is_err() && mac.asked == 0);
+}
+
+#[tokio::test]
+async fn never_goes_on_forever() {
+    let mut mac = PretendMac::new(|| Answer::Allow);
+    let (result, _) = run(&Script::new(&[ENTER; 50]), &mut mac).await;
+
+    assert!(result.unwrap_err().to_string().contains("15 steps"));
+    assert_eq!(mac.done.len(), 15);
+}
+
+#[tokio::test]
+async fn refusing_everything_also_ends() {
+    let mut mac = PretendMac::new(|| Answer::Skip);
+    let (result, _) = run(&Script::new(&[ENTER; 50]), &mut mac).await;
+
+    assert!(result.is_err() && mac.done.is_empty());
+}
