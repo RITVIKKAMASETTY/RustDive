@@ -129,7 +129,7 @@ async fn a_suggestion_says_what_would_happen() {
     let brain = Script::new(&[TYPE, r#"{"type": "click_element", "id": 9}"#]);
 
     let good = suggest_from(&brain, &shot, &ui, "Say hello", Mode::Vision).await.unwrap();
-    assert!(good.contains("type \"hello\"") && good.contains("ask you"), "{good}");
+    assert!(good.contains("type \"hello\"") && good.contains("would ask you"), "{good}");
 
     let bad = suggest_from(&brain, &shot, &ui, "Say hello", Mode::Vision).await.unwrap();
     assert!(bad.contains("rejected"), "{bad}");

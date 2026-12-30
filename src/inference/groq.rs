@@ -2,7 +2,7 @@ use super::{
     error::{GroqError, MAX_WAIT},
     usage::Usage,
 };
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};

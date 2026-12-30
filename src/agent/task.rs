@@ -44,9 +44,17 @@ pub async fn run_task(
 
 /// Asks the AI for its first action, checks it, and describes it without doing it.
 pub async fn suggest(groq: &GroqClient, goal: &str, mode: Mode) -> Result<String> {
-    let (shot, ui) = Observer::default().look()?;
+    let mut observer = Observer::default();
+    let (shot, ui) = observer.look()?;
+    let suggestion = suggest_from(groq, &shot, &ui, goal, mode).await?;
 
-    suggest_from(groq, &shot, &ui, goal, mode).await
+    Ok(format!(
+        "\nFront app: {}, {} elements\nLooking:   {}\n\n{suggestion}\n\nUsed {}",
+        ui.app,
+        ui.elements.len(),
+        observer.timings,
+        groq.usage(),
+    ))
 }
 
 pub(super) async fn suggest_from(
@@ -60,8 +68,8 @@ pub(super) async fn suggest_from(
     let decision = brain.decide(goal, &nothing_yet, shot, ui, mode).await?;
 
     let verdict = match check(&decision.action, ui, mode) {
-        Ok(()) => "It would ask you before doing this.".to_string(),
-        Err(error) => format!("It would be rejected: {error}"),
+        Ok(()) => "Next:   it would ask you, then do it. Nothing was done.".to_string(),
+        Err(error) => format!("Next:   it would be rejected, because {error}. Nothing was done."),
     };
 
     Ok(format!("Reason: {}\nAction: {}\n{verdict}", decision.reason, describe(&decision.action, ui)))
