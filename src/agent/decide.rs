@@ -27,6 +27,7 @@ Rules:
 - Prefer click_element when the target is in the list. Use x and y only when it is not.
 - ScreenText elements were read from the picture, so they may contain small spelling mistakes.
 - Icon descriptions are guesses by a small model and can be wrong. Prefer other elements.
+- An icon that is "not described yet" shows its x and y instead, so look for it in the screenshot.
 - Element numbers change every step, so only use numbers from the current list.
 - x and y are on a 0-1000 grid: 0,0 is the top-left of the image and 1000,1000 the bottom-right.
 - Click a text field before typing into it. Text must be a single line; use press_key for enter.

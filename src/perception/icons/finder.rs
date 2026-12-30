@@ -22,6 +22,8 @@ use std::{
 
 /// How long a look may wait for the icons. Only loading the models takes longer than this.
 const MAX_WAIT: Duration = Duration::from_millis(1500);
+/// The start of the label of an icon that is still waiting for its description.
+pub const NOT_DESCRIBED: &str = "not described yet";
 /// In mouse coordinates. Anything outside this is a speck, a panel or a whole window.
 const ICON_SIZES: std::ops::RangeInclusive<f64> = 8.0..=120.0;
 
@@ -75,15 +77,20 @@ impl IconFinder {
             }
 
             let image = cut_out(&shot.image, &icon);
-            let Some(caption) = captions.get(&image) else {
-                // It will have a description by the next look.
-                to_describe.push_back(image);
-                continue;
+            let label = match captions.get(&image) {
+                Some(caption) => caption.to_string(),
+                None => {
+                    // It should have a description by the next look. Until then, its position lets
+                    // the AI find it in the screenshot.
+                    to_describe.push_back(image);
+                    let (x, y) = grid_centre(&icon, shot.image.dimensions());
+                    format!("{NOT_DESCRIBED}, at x={x} y={y}")
+                }
             };
 
             elements.push(UiElement {
                 role: "Icon".to_string(),
-                label: caption.to_string(),
+                label,
                 value: String::new(),
                 frame,
             });
@@ -120,6 +127,13 @@ fn to_frame(icon: &IconBox, scale: f64) -> Frame {
         width: to_points(icon.right - icon.left),
         height: to_points(icon.bottom - icon.top),
     }
+}
+
+/// The icon's centre on the 0-1000 grid that the AI uses for positions.
+fn grid_centre(icon: &IconBox, (width, height): (u32, u32)) -> (u32, u32) {
+    let to_grid = |from: f32, to: f32, size: u32| ((from + to) / 2.0 / size as f32 * 1000.0) as u32;
+
+    (to_grid(icon.left, icon.right, width), to_grid(icon.top, icon.bottom, height))
 }
 
 fn cut_out(picture: &RgbaImage, icon: &IconBox) -> RgbImage {
@@ -161,6 +175,7 @@ mod tests {
         let icon = IconBox { left: 100.0, top: 40.0, right: 140.0, bottom: 80.0, confidence: 0.9 };
 
         assert_eq!(to_frame(&icon, 2.0), frame(50.0, 20.0, 20.0, 20.0));
+        assert_eq!(grid_centre(&icon, (240, 120)), (500, 500));
     }
 
     #[test]
@@ -189,13 +204,14 @@ mod tests {
         let mut finder = IconFinder::start().expect("the models are missing");
 
         let mut described = 0;
+        let is_described = |icon: &&UiElement| !icon.label.starts_with(NOT_DESCRIBED);
         for _ in 0..6 {
             let started = Instant::now();
             finder.search(&shot);
             let icons = finder.collect(&shot, &[]).unwrap();
-            println!("{} icons in {:?}", icons.len(), started.elapsed());
+            described = icons.iter().filter(is_described).count();
+            println!("{} icons, {described} described, in {:?}", icons.len(), started.elapsed());
 
-            described = icons.len();
             // The time the AI would spend thinking.
             thread::sleep(Duration::from_secs(1));
         }

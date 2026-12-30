@@ -1,7 +1,12 @@
 use super::timing::Timings;
 use crate::{
     capture::screenshot::{Screenshot, capture_screen},
-    perception::{element::UiElement, icons::finder::IconFinder, ocr::ScreenReader, tree::UiTree, wake::Waker},
+    perception::{
+        icons::finder::{IconFinder, NOT_DESCRIBED},
+        ocr::ScreenReader,
+        tree::UiTree,
+        wake::Waker,
+    },
 };
 use anyhow::Result;
 use std::{thread, time::Duration};
@@ -91,11 +96,21 @@ impl Observer {
 /// Shows what the agent sees, without contacting the AI or touching anything.
 pub fn print_view() -> Result<()> {
     let mut observer = Observer::default();
-    let (_, ui) = observer.look()?;
+    let (_, mut ui) = observer.look()?;
     let first = observer.timings.clone();
 
-    // The first look also loads the models, so look again to see the usual speed.
-    observer.look()?;
+    // Look again to see the usual speed, and give the icon models time to load and describe.
+    for _ in 0..5 {
+        thread::sleep(Duration::from_secs(1));
+        ui = observer.look()?.1;
+
+        let icons = ui.elements.iter().filter(|element| element.info.role == "Icon");
+        let mut labels = icons.map(|icon| &icon.info.label).peekable();
+        if labels.peek().is_some() && labels.all(|label| !label.starts_with(NOT_DESCRIBED)) {
+            break;
+        }
+    }
+
 
     let count = |role| ui.elements.iter().filter(|element| element.info.role == role).count();
     let (from_ocr, icons) = (count("ScreenText"), count("Icon"));
@@ -106,7 +121,7 @@ pub fn print_view() -> Result<()> {
         ui.elements.len(),
         ui.elements.len() - from_ocr - icons,
     );
-    println!("First look:  {first}\nSecond look: {}", observer.timings);
+    println!("First look: {first}\nLast look:  {}", observer.timings);
 
     Ok(())
 }

@@ -117,6 +117,8 @@ pub fn work<M: Models>(
                     Some(job)
                 }
                 Err(TryRecvError::Disconnected) => None,
+                // The same icon can be on the screen more than once.
+                Err(TryRecvError::Empty) if captions.lock().unwrap().get(&icon).is_some() => continue,
                 Err(TryRecvError::Empty) => {
                     match models.describe(&icon) {
                         Ok(caption) => captions.lock().unwrap().add(&icon, caption),
