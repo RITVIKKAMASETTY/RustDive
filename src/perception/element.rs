@@ -1,3 +1,5 @@
+use crate::safety::redact::redact;
+
 /// Where something is on the screen, in mouse coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Frame {
@@ -32,13 +34,13 @@ pub struct UiElement {
 }
 
 impl UiElement {
-    /// A short line for the AI, such as: [3] Button "Save"
+    /// A short line for the AI, such as: [3] Button "Save". Secrets are hidden.
     pub fn to_line(&self, id: usize) -> String {
         let role = self.role.strip_prefix("AX").unwrap_or(&self.role);
-        let mut line = format!("[{id}] {role} {:?}", self.label);
+        let mut line = format!("[{id}] {role} {:?}", redact(&self.label));
 
         if !self.value.is_empty() && self.value != self.label {
-            line.push_str(&format!(" value={:?}", self.value));
+            line.push_str(&format!(" value={:?}", redact(&self.value)));
         }
 
         line
@@ -56,6 +58,18 @@ mod tests {
         assert_eq!(FRAME.centre(), (140, 210));
         assert!(FRAME.contains(FRAME.centre()));
         assert!(!FRAME.contains((180, 210)));
+    }
+
+    #[test]
+    fn never_shows_the_ai_a_key() {
+        let element = UiElement {
+            role: "ScreenText".to_string(),
+            label: "key gsk_abcDEF1234567890xyz".to_string(),
+            value: "gsk_abcDEF1234567890xyz".to_string(),
+            frame: FRAME,
+        };
+
+        assert!(!element.to_line(1).contains("gsk_"));
     }
 
     #[test]
