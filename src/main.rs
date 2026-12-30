@@ -1,18 +1,16 @@
-mod agent;
-mod capture;
 mod cli;
-mod executor;
-mod inference;
-mod memory;
-mod perception;
-mod safety;
-mod voice;
 
-use agent::task::{Mode, run_task};
 use anyhow::Result;
 use cli::Command;
-use inference::groq::GroqClient;
-use safety::stop::StopButton;
+use rustdive::{
+    agent::{
+        observe::print_view,
+        task::{Mode, run_task},
+    },
+    inference::groq::GroqClient,
+    safety::stop::StopButton,
+    voice::{goal::listen_for_goal, speak::speak as say},
+};
 use std::{env, process, thread, time::Duration};
 
 #[tokio::main]
@@ -32,7 +30,7 @@ async fn main() -> Result<()> {
         Command::Voice { mode, speak } => {
             let groq = GroqClient::from_env()?;
 
-            match voice::goal::listen_for_goal(&groq).await? {
+            match listen_for_goal(&groq).await? {
                 Some(goal) => run(&groq, &goal, mode, speak).await,
                 None => {
                     println!("Stopped by you");
@@ -72,7 +70,7 @@ async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool) -> Result<(
             Err(_) => "Something went wrong. Check the terminal.".to_string(),
         };
         // Losing the voice shouldn't hide the real result.
-        if let Err(error) = voice::speak::speak(&words) {
+        if let Err(error) = say(&words) {
             println!("{error:#}");
         }
     }
@@ -95,5 +93,5 @@ fn look() -> Result<()> {
     println!("Looking in 3 seconds, switch to the app you want to check...");
     thread::sleep(Duration::from_secs(3));
 
-    agent::observe::print_view()
+    print_view()
 }

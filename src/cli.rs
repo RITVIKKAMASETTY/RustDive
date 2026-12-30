@@ -1,4 +1,4 @@
-use crate::agent::task::Mode;
+use rustdive::agent::task::Mode;
 use anyhow::{Result, bail};
 
 pub const HELP: &str = "Usage:
