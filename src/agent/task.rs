@@ -1,6 +1,9 @@
 use super::{action::Action, decide::decide};
 use crate::{
-    capture::screenshot::capture_screen,
+    capture::{
+        diff::{Change, compare},
+        screenshot::capture_screen,
+    },
     executor::run::run_action,
     inference::groq::GroqClient,
     memory::history::History,
@@ -25,6 +28,8 @@ pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
     let mut enigo = Enigo::new(&Settings::default())?;
     let mut history = History::default();
     let mut failures = 0;
+    // The screen as it was before the last action, so we can see what that action did.
+    let mut before_action = None;
 
     for step in 1..=MAX_STEPS {
         if failures >= MAX_FAILURES_IN_A_ROW {
@@ -34,6 +39,11 @@ pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
 
         // Look
         let shot = capture_screen()?.shrink(IMAGE_WIDTH);
+        if let Some(before) = before_action.take() {
+            let effect = describe_change(compare(&before, &shot.image));
+            println!("  Effect: {effect}");
+            history.add(format!("Effect of that action: {effect}"));
+        }
         let ui = UiTree::read(shot.mouse_size()).unwrap_or_else(|error| {
             println!("  Could not read the window's elements: {error:#}");
             UiTree::default()
@@ -93,6 +103,7 @@ pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
             Ok(()) => {
                 history.add(format!("{description}: performed"));
                 failures = 0;
+                before_action = Some(shot.image);
             }
             Err(error) => {
                 println!("  Failed: {error:#}");
@@ -106,6 +117,14 @@ pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
     }
 
     bail!("Stopped after {MAX_STEPS} steps without finishing")
+}
+
+fn describe_change(change: Change) -> &'static str {
+    match change {
+        Change::None => "the screen did not change, so it may not have worked",
+        Change::Small => "only a very small part of the screen changed",
+        Change::Large => "the screen changed",
+    }
 }
 
 fn check(action: &Action, ui: &UiTree) -> Result<()> {
