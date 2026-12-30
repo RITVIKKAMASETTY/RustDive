@@ -2,6 +2,7 @@
   {
     "name": "open-app",
     "prepare": "Quit TextEdit if it's open.",
+    "closed": ["TextEdit"],
     "goal": "Open TextEdit",
     "check": { "app": "TextEdit" }
   },
@@ -13,13 +14,15 @@
   },
   {
     "name": "calculate",
-    "prepare": "Quit Calculator if it's open.",
-    "goal": "Use Calculator to work out 12 times 34",
-    "check": { "app": "Calculator", "shows": "408" }
+    "prepare": "Press Clear in Calculator so it shows 0, then quit it. It remembers old sums.",
+    "closed": ["Calculator"],
+    "goal": "Use Calculator to work out {code} times 10",
+    "check": { "app": "Calculator", "shows": "{code}0" }
   },
   {
     "name": "open-and-type",
     "prepare": "Quit TextEdit if it's open.",
+    "closed": ["TextEdit"],
     "goal": "Open TextEdit, make a new document and type: hello {code}",
     "check": { "app": "TextEdit", "shows": "hello {code}" }
   }

@@ -11,7 +11,7 @@ use rustdive::{
         record::{self, RESULTS_FILE},
         report::to_table,
         run::run_once,
-        task::{load_tasks, new_code},
+        task::{Task, load_tasks, new_code},
     },
     inference::groq::GroqClient,
     safety::stop::StopButton,
@@ -121,13 +121,8 @@ async fn bench(name: Option<&str>, mode: Mode) -> Result<()> {
 
     for task in tasks {
         let task = task.with_code(new_code());
-        println!("\n=== {} ===\nFirst: {}\nGoal:  {}", task.name, task.prepare, task.goal);
-        println!("Press Enter here to start, or type q and Enter to finish.");
-
-        let mut answer = String::new();
-        // Reading nothing at all means the input was closed, so there's nobody to ask.
-        let closed = io::stdin().read_line(&mut answer)? == 0;
-        if closed || answer.trim() == "q" || stop.is_pressed() {
+        println!("\n=== {} ===\nFirst: {}\nGoal:  {}\n", task.name, task.prepare, task.goal);
+        if !wait_until_prepared(&task, &stop)? {
             break;
         }
 
@@ -145,6 +140,26 @@ async fn bench(name: Option<&str>, mode: Mode) -> Result<()> {
     println!("\n{}\n\n{}", to_table(&record::load(results)?), groq.allowance());
 
     Ok(())
+}
+
+/// Returns false if the user wants to finish instead.
+fn wait_until_prepared(task: &Task, stop: &StopButton) -> Result<bool> {
+    loop {
+        println!("Press Enter here to start, or type q and Enter to finish.");
+
+        let mut answer = String::new();
+        // Reading nothing at all means the input was closed, so there's nobody to ask.
+        let closed = io::stdin().read_line(&mut answer)? == 0;
+        if closed || answer.trim() == "q" || stop.is_pressed() {
+            return Ok(false);
+        }
+
+        let open = task.still_open()?;
+        if open.is_empty() {
+            return Ok(true);
+        }
+        println!("{} is still open. Quit it with Command+Q first.", open.join(" and "));
+    }
 }
 
 /// The first Ctrl+C stops the task tidily. A second one ends the program at once.

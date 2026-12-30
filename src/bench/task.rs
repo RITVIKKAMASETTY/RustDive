@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
-use std::{collections::HashSet, time::SystemTime};
+use std::{collections::HashSet, process::Command, time::SystemTime};
 
 /// The list is built into the program, so results are always from the tasks it was made with.
 const TASKS: &str = include_str!("../../benchmarks/tasks.json");
@@ -12,6 +12,9 @@ pub struct Task {
     pub name: String,
     /// What the user must do first, so that every run starts the same way.
     pub prepare: String,
+    /// Apps that must not be running at the start.
+    #[serde(default)]
+    pub closed: Vec<String>,
     pub goal: String,
     pub check: Check,
 }
@@ -27,6 +30,18 @@ pub struct Check {
 }
 
 impl Task {
+    /// The apps that should have been quit but are still running.
+    pub fn still_open(&self) -> Result<Vec<&str>> {
+        let mut open = Vec::new();
+        for app in &self.closed {
+            if is_running(app)? {
+                open.push(app.as_str());
+            }
+        }
+
+        Ok(open)
+    }
+
     /// Swaps `{code}` for a number, so text left over from an earlier run can't pass the check.
     pub fn with_code(mut self, code: u32) -> Self {
         let fill = |text: &str| text.replace("{code}", &code.to_string());
@@ -36,6 +51,13 @@ impl Task {
 
         self
     }
+}
+
+fn is_running(app: &str) -> Result<bool> {
+    // `-x` means the whole name must match.
+    let result = Command::new("/usr/bin/pgrep").args(["-x", app]).output()?;
+
+    Ok(result.status.success())
 }
 
 /// Four digits that differ from run to run. They only need to be different, not secret.
@@ -85,6 +107,13 @@ mod tests {
 
         let error = load_tasks(Some("fly")).unwrap_err().to_string();
         assert!(error.contains("open-app"), "should list the real names: {error}");
+    }
+
+    #[test]
+    fn notices_apps_that_are_still_open() {
+        // Finder is always running on a Mac.
+        assert!(is_running("Finder").unwrap());
+        assert!(!is_running("No Such App 4821").unwrap());
     }
 
     #[test]
