@@ -4,9 +4,9 @@ pub mod event;
 pub mod observe;
 pub mod task;
 pub mod timing;
-mod world;
+pub(crate) mod world;
 
 #[cfg(test)]
 mod live_tests;
 #[cfg(test)]
-mod loop_tests;
+pub(crate) mod loop_tests;

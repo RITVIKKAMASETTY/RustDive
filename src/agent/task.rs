@@ -83,7 +83,7 @@ pub(super) async fn suggest_from(
 }
 
 /// The loop itself. It only knows the outside through `brain` and `world`, so it can be tested.
-pub(super) async fn run_loop(
+pub(crate) async fn run_loop(
     brain: &impl Brain,
     world: &mut impl World,
     goal: &str,

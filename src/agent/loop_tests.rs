@@ -19,17 +19,17 @@ use std::{
 };
 
 /// Gives fixed replies in order, and remembers the history it was shown each time.
-struct Script {
+pub(crate) struct Script {
     replies: RefCell<VecDeque<&'static str>>,
     seen: RefCell<Vec<String>>,
     /// Pretends the vision model has reached its limit.
     blind: bool,
     /// Fails every time with this, if set.
-    broken: Option<GroqError>,
+    pub(crate) broken: Option<GroqError>,
 }
 
 impl Script {
-    fn new(replies: &[&'static str]) -> Self {
+    pub(crate) fn new(replies: &[&'static str]) -> Self {
         Self {
             replies: RefCell::new(replies.iter().copied().collect()),
             seen: RefCell::default(),
@@ -63,11 +63,11 @@ impl Brain for Script {
 }
 
 /// A Mac whose screen changes with every action, and whose user always gives the same answer.
-struct PretendMac {
+pub(crate) struct PretendMac {
     answer: fn() -> Answer,
     works: bool,
     /// Stops everything once the user has been asked, as if they pressed Stop just after Allow.
-    stop_after_asking: bool,
+    pub(crate) stop_after_asking: bool,
     /// The user switched to another app while the pop-up was open.
     switched: bool,
     /// The numbers of the looks that fail, counting from 1.
@@ -79,7 +79,7 @@ struct PretendMac {
 }
 
 impl PretendMac {
-    fn new(answer: fn() -> Answer) -> Self {
+    pub(crate) fn new(answer: fn() -> Answer) -> Self {
         Self {
             answer,
             works: true,
