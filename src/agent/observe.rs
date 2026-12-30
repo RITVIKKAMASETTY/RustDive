@@ -44,6 +44,11 @@ impl Observer {
         // OCR needs the full-size picture, because small text is lost when shrinking.
         let full_size = timings.measure("screenshot", capture_screen)?;
 
+        // The icon models have their own thread, so they can search while we do the rest.
+        if let Some(finder) = &mut self.icons {
+            finder.search(&full_size);
+        }
+
         let screen_text = timings.measure("OCR", || self.reader.read(&full_size));
         let screen_text = screen_text.unwrap_or_else(|error| {
             eprintln!("  Could not read the screen's text: {error:#}");
@@ -57,12 +62,10 @@ impl Observer {
         });
         ui.add_screen_text(screen_text);
 
-        // Icons come last, so only those that nothing else explains need describing.
+        // Collect the icons last, so only those that nothing else explains need describing.
+        // The time shown is just the extra wait.
         let icons = timings.measure("icons", || match &mut self.icons {
-            Some(finder) => {
-                finder.search(&full_size);
-                finder.collect(&full_size, &ui.known())
-            }
+            Some(finder) => finder.collect(&full_size, &ui.known()),
             None => Ok(Vec::new()),
         });
         let icons = icons.unwrap_or_else(|error| {
