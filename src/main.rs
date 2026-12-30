@@ -20,7 +20,7 @@ async fn main() -> Result<()> {
     }
 
     println!("Goal: {goal}");
-    println!("Each step sends a screenshot of your main screen to Groq.");
+    println!("Each step sends a screenshot of your main screen and the front window's text to Groq.");
     println!("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
 
     let groq = GroqClient::from_env()?;

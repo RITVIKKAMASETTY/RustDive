@@ -34,11 +34,14 @@ pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
 
         // Look
         let shot = capture_screen()?.shrink(IMAGE_WIDTH);
-        let ui = UiTree::default();
+        let ui = UiTree::read(shot.mouse_size()).unwrap_or_else(|error| {
+            println!("  Could not read the window's elements: {error:#}");
+            UiTree::default()
+        });
 
         // Decide
-        println!("\nStep {step}: thinking...");
-        let decision = match decide(groq, goal, &history.to_prompt(), &shot).await {
+        println!("\nStep {step}: thinking... ({} elements)", ui.elements.len());
+        let decision = match decide(groq, goal, &history.to_prompt(), &shot, &ui).await {
             Ok(decision) => decision,
             Err(error) => {
                 println!("  Problem: {error:#}");
@@ -49,12 +52,13 @@ pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
             }
         };
         let action = decision.action;
-        println!("  Reason: {}\n  Action: {action}", decision.reason);
+        let description = describe(&action, &ui);
+        println!("  Reason: {}\n  Action: {description}", decision.reason);
 
         // Check
-        if let Err(error) = validate(&action) {
+        if let Err(error) = check(&action, &ui) {
             println!("  Rejected: {error}");
-            history.add(format!("{action}: rejected, {error}"));
+            history.add(format!("{description}: rejected, {error}"));
             failures += 1;
             continue;
         }
@@ -66,11 +70,11 @@ pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
 
         // Ask
         if !matches!(action, Action::Wait { .. }) {
-            match ask_user(&format!("{action}\n\nWhy: {}", decision.reason))? {
+            match ask_user(&format!("{description}\n\nWhy: {}", decision.reason))? {
                 Answer::Allow => {}
                 Answer::Skip => {
                     println!("  Skipped");
-                    history.add(format!("{action}: the user refused this, try something else"));
+                    history.add(format!("{description}: the user refused this, try something else"));
                     continue;
                 }
                 Answer::Stop => {
@@ -87,12 +91,12 @@ pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
         // Act
         match run_action(&mut enigo, &action, &shot, &ui) {
             Ok(()) => {
-                history.add(format!("{action}: performed"));
+                history.add(format!("{description}: performed"));
                 failures = 0;
             }
             Err(error) => {
                 println!("  Failed: {error:#}");
-                history.add(format!("{action}: failed, {error}"));
+                history.add(format!("{description}: failed, {error}"));
                 failures += 1;
             }
         }
@@ -102,4 +106,26 @@ pub async fn run_task(groq: &GroqClient, goal: &str) -> Result<()> {
     }
 
     bail!("Stopped after {MAX_STEPS} steps without finishing")
+}
+
+fn check(action: &Action, ui: &UiTree) -> Result<()> {
+    validate(action)?;
+
+    if let Action::ClickElement { id } = action {
+        ui.get(*id)?;
+    }
+
+    Ok(())
+}
+
+/// Describes an action using the element's name, since its number means nothing to the user
+/// and changes on every step.
+fn describe(action: &Action, ui: &UiTree) -> String {
+    if let Action::ClickElement { id } = action
+        && let Ok(element) = ui.get(*id)
+    {
+        return format!("click {}", element.info.to_line(*id));
+    }
+
+    action.to_string()
 }

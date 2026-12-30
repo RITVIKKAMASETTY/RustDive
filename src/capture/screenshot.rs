@@ -60,6 +60,13 @@ impl Screenshot {
         self.to_mouse(pixel_x, pixel_y)
     }
 
+    /// The screen's width and height in mouse coordinates.
+    pub fn mouse_size(&self) -> (f64, f64) {
+        let (width, height) = self.image.dimensions();
+
+        (f64::from(width) / self.scale, f64::from(height) / self.scale)
+    }
+
     /// Makes the image narrower if needed, adjusting the scale so clicks still land correctly.
     pub fn shrink(self, max_width: u32) -> Self {
         let (width, height) = self.image.dimensions();
@@ -137,6 +144,7 @@ mod tests {
         let small = screenshot(2880, 1800, 2.0).shrink(1280);
 
         assert_eq!(small.image.dimensions(), (1280, 800));
+        assert_eq!(small.mouse_size(), (1440.0, 900.0));
         assert_eq!(small.grid_to_mouse(500, 500).unwrap(), (720, 450));
     }
 
