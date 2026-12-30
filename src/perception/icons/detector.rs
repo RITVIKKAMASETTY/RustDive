@@ -1,6 +1,6 @@
 use super::{
     boxes::{IconBox, Letterbox},
-    core_ml::{Chip, Model, Tensor},
+    core_ml::{Model, Tensor},
 };
 use anyhow::Result;
 use half::f16;
@@ -17,7 +17,7 @@ impl Detector {
     pub fn load(folder: &Path) -> Result<Self> {
         let package = folder.join("models/detector/IconDetectV3.mlpackage");
 
-        Model::load(&package, Some("detect_1280"), Chip::NeuralEngine).map(Self)
+        Model::load(&package, Some("detect_1280")).map(Self)
     }
 
     pub fn find(&self, picture: &RgbImage) -> Result<Vec<IconBox>> {

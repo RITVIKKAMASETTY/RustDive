@@ -1,5 +1,5 @@
 use super::{
-    core_ml::{Chip, Model, Tensor},
+    core_ml::{Model, Tensor},
     detector::to_planes,
     words::{EMBEDDING, Embeddings, MAX_TOKENS, PADDING, Vocabulary, Writer},
 };
@@ -29,8 +29,7 @@ pub struct Captioner {
 impl Captioner {
     pub fn load(folder: &Path) -> Result<Self> {
         let folder = folder.join("models/caption");
-        // The Neural Engine took over nine minutes to prepare the encoder, so use the GPU.
-        let load = |name| Model::load(&folder.join(name), None, Chip::Graphics);
+        let load = |name| Model::load(&folder.join(name), None);
         let embeddings = Embeddings::load(&folder.join("shared_embedding_fp16.npy"))?;
 
         Ok(Self {

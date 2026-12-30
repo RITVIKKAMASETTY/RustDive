@@ -110,20 +110,12 @@ impl Tensor {
     }
 }
 
-/// Which part of the chip runs a model.
-#[derive(Debug, Clone, Copy)]
-pub enum Chip {
-    /// Fast and efficient, but macOS can need many minutes to prepare a large model for it.
-    NeuralEngine,
-    Graphics,
-}
-
 pub struct Model(Retained<MLModel>);
 
 impl Model {
     /// Loads a model package. The first time is slow, because macOS prepares it for this Mac;
     /// the result is kept next to the package.
-    pub fn load(package: &Path, function: Option<&str>, chip: Chip) -> Result<Self> {
+    pub fn load(package: &Path, function: Option<&str>) -> Result<Self> {
         let ready = package.with_extension("mlmodelc");
         if !ready.exists() {
             prepare(package, &ready)?;
@@ -133,10 +125,9 @@ impl Model {
         // SAFETY: plain setters and a load from a folder that exists.
         unsafe {
             let settings = MLModelConfiguration::new();
-            settings.setComputeUnits(match chip {
-                Chip::NeuralEngine => MLComputeUnits::CPUAndNeuralEngine,
-                Chip::Graphics => MLComputeUnits::CPUAndGPU,
-            });
+            // Not the Neural Engine: macOS spent over 20 minutes preparing the caption model for it,
+            // and every other model on the Mac that needed preparing had to wait.
+            settings.setComputeUnits(MLComputeUnits::CPUAndGPU);
             if let Some(function) = function {
                 settings.setFunctionName(Some(&NSString::from_str(function)));
             }
@@ -271,7 +262,7 @@ mod tests {
 
     #[test]
     fn a_missing_model_says_how_to_get_it() {
-        let error = Model::load(Path::new("/nowhere/x.mlpackage"), None, Chip::Graphics).err().unwrap();
+        let error = Model::load(Path::new("/nowhere/x.mlpackage"), None).err().unwrap();
 
         assert!(error.to_string().contains("download-models.sh"));
     }
