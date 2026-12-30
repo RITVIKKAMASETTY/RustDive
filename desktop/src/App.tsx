@@ -1,3 +1,110 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { type FormEvent, useEffect, useReducer, useState } from "react";
+import { History } from "./History";
+import type { Message, Mode, Request } from "./messages";
+import { initialState, update } from "./state";
+
+const STATUS_TEXT = {
+  idle: "Ready",
+  listening: "Listening… say your task, then pause",
+  working: "Working",
+  stopping: "Stopping…",
+};
+
 export function App() {
-  return <h1>RustDive</h1>;
+  const [state, dispatch] = useReducer(update, initialState);
+  const [mode, setMode] = useState<Mode>("vision");
+  const busy = state.status !== "idle";
+
+  useEffect(() => {
+    const listening = listen<Message>("agent", (event) =>
+      dispatch({ type: "message", message: event.payload }),
+    );
+    return () => void listening.then((stopListening) => stopListening());
+  }, []);
+
+  async function start(request: Request) {
+    dispatch({ type: "started", status: request.type === "listen" ? "listening" : "working" });
+    try {
+      await invoke("start", { request });
+    } catch (error) {
+      dispatch({ type: "message", message: { type: "failed", data: String(error) } });
+    }
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const goal = state.goal.trim();
+    if (goal && !busy) void start({ type: "run", goal, mode });
+  }
+
+  function stop() {
+    dispatch({ type: "stopping" });
+    void invoke("stop");
+  }
+
+  return (
+    <main>
+      <form onSubmit={submit}>
+        <label htmlFor="goal">What should I do?</label>
+        <textarea
+          id="goal"
+          rows={3}
+          placeholder="Open TextEdit and write a shopping list"
+          value={state.goal}
+          disabled={busy}
+          onChange={(event) => dispatch({ type: "goal", goal: event.target.value })}
+          onKeyDown={(event) => {
+            // Enter starts, Shift+Enter adds a line. Ignore Enter while choosing a character.
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              submit(event);
+            }
+          }}
+        />
+
+        <label className="option">
+          <input
+            type="checkbox"
+            checked={mode === "vision"}
+            disabled={busy}
+            onChange={(event) => setMode(event.target.checked ? "vision" : "text_only")}
+          />
+          Send screenshots to Groq
+        </label>
+        <p className="hint">
+          {mode === "vision"
+            ? "Groq receives pictures of your main screen and the text on it."
+            : "Groq receives the text on your main screen, but no pictures."}
+        </p>
+
+        <div className="buttons">
+          {busy ? (
+            <button type="button" className="stop" disabled={state.status === "stopping"} onClick={stop}>
+              Stop
+            </button>
+          ) : (
+            <>
+              <button type="submit" className="primary" disabled={!state.goal.trim()}>
+                Start
+              </button>
+              <button type="button" onClick={() => void start({ type: "listen" })}>
+                Speak
+              </button>
+            </>
+          )}
+          <span role="status">{STATUS_TEXT[state.status]}</span>
+        </div>
+      </form>
+
+      <History steps={state.steps} />
+
+      {state.result && (
+        <p className={`result ${state.result.kind}`} role="alert">
+          {state.result.text}
+        </p>
+      )}
+      {state.usage && <p className="hint">{state.usage}</p>}
+    </main>
+  );
 }

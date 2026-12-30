@@ -1,1 +1,84 @@
-body { font-family: system-ui, sans-serif; }
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#f6f7f8, #14191d);
+  --surface: light-dark(#ffffff, #1d252b);
+  --text: light-dark(#14191d, #eef2f4);
+  --muted: light-dark(#56636c, #9dabb4);
+  --border: light-dark(#d5dbdf, #35414a);
+  --accent: light-dark(#a8440f, #ff9152);
+  --on-accent: light-dark(#ffffff, #1f0e04);
+  --good: light-dark(#17693c, #6fd69a);
+  --bad: light-dark(#b3261e, #ff9a91);
+  font: 14px/1.5 system-ui, sans-serif;
+  color: var(--text);
+  background: var(--background);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+p { margin: 0; }
+
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  height: 100vh;
+  padding: 20px;
+}
+
+form { display: grid; gap: 8px; }
+form > label:first-child { font-size: 17px; font-weight: 600; }
+
+textarea,
+input[type="text"],
+input[type="password"] {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  resize: none;
+}
+
+.option { display: flex; align-items: center; gap: 8px; }
+.option input { accent-color: var(--accent); }
+.hint { color: var(--muted); font-size: 12px; }
+
+.buttons { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.buttons [role="status"] { color: var(--muted); }
+
+button {
+  padding: 7px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+}
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { opacity: 0.5; }
+button.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+button.stop { border-color: var(--bad); color: var(--bad); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.history {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.history li:not(.end) { padding: 10px 0; border-top: 1px solid var(--border); }
+.history strong { font-weight: 600; }
+.history p { color: var(--muted); }
+
+.note { font-size: 12px; }
+.history .note.bad, .result.bad { color: var(--bad); }
+.result { font-weight: 600; overflow-wrap: anywhere; }
+.result.good { color: var(--good); }
