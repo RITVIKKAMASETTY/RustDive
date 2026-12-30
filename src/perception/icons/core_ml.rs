@@ -110,12 +110,20 @@ impl Tensor {
     }
 }
 
+/// Which part of the chip runs a model.
+#[derive(Debug, Clone, Copy)]
+pub enum Chip {
+    /// Fast and efficient, but macOS can need many minutes to prepare a large model for it.
+    NeuralEngine,
+    Graphics,
+}
+
 pub struct Model(Retained<MLModel>);
 
 impl Model {
     /// Loads a model package. The first time is slow, because macOS prepares it for this Mac;
     /// the result is kept next to the package.
-    pub fn load(package: &Path, function: Option<&str>) -> Result<Self> {
+    pub fn load(package: &Path, function: Option<&str>, chip: Chip) -> Result<Self> {
         let ready = package.with_extension("mlmodelc");
         if !ready.exists() {
             prepare(package, &ready)?;
@@ -125,7 +133,10 @@ impl Model {
         // SAFETY: plain setters and a load from a folder that exists.
         unsafe {
             let settings = MLModelConfiguration::new();
-            settings.setComputeUnits(MLComputeUnits::CPUAndNeuralEngine);
+            settings.setComputeUnits(match chip {
+                Chip::NeuralEngine => MLComputeUnits::CPUAndNeuralEngine,
+                Chip::Graphics => MLComputeUnits::CPUAndGPU,
+            });
             if let Some(function) = function {
                 settings.setFunctionName(Some(&NSString::from_str(function)));
             }
@@ -137,8 +148,8 @@ impl Model {
         .with_context(|| format!("Could not load {}", package.display()))
     }
 
-    /// Runs the model and returns the output with the given name.
-    pub fn run(&self, inputs: &[(&str, &Tensor)], output: &str) -> Result<Tensor> {
+    /// Runs a model that has a single output, and returns it.
+    pub fn run(&self, inputs: &[(&str, &Tensor)]) -> Result<Tensor> {
         let names: Vec<_> = inputs.iter().map(|(name, _)| NSString::from_str(name)).collect();
         let names: Vec<&NSString> = names.iter().map(|name| &**name).collect();
         let values: Vec<Retained<AnyObject>> = inputs
@@ -157,15 +168,20 @@ impl Model {
         .map_err(explain)?;
 
         // SAFETY: Core ML checks the names, shapes and types, and returns an error if they're wrong.
-        unsafe {
+        let results = unsafe {
             self.0
                 .predictionFromFeatures_error(ProtocolObject::from_ref(&*inputs))
-                .map_err(explain)?
-                .featureValueForName(&NSString::from_str(output))
+        }
+        .map_err(explain)?;
+
+        // SAFETY: only reads from the results we just got.
+        unsafe {
+            let name = results.featureNames().anyObject();
+            name.and_then(|name| results.featureValueForName(&name))
                 .and_then(|value| value.multiArrayValue())
         }
         .map(Tensor)
-        .with_context(|| format!("The model gave no {output}"))
+        .context("The model gave no output")
     }
 }
 
@@ -255,7 +271,7 @@ mod tests {
 
     #[test]
     fn a_missing_model_says_how_to_get_it() {
-        let error = Model::load(Path::new("/nowhere/x.mlpackage"), None).err().unwrap();
+        let error = Model::load(Path::new("/nowhere/x.mlpackage"), None, Chip::Graphics).err().unwrap();
 
         assert!(error.to_string().contains("download-models.sh"));
     }
