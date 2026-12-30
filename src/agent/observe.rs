@@ -1,9 +1,9 @@
+use super::timing::Timings;
 use crate::{
     capture::screenshot::{Screenshot, capture_screen},
     perception::{element::UiElement, icons::reader::IconReader, ocr::ScreenReader, tree::UiTree},
 };
 use anyhow::Result;
-use std::time::Instant;
 
 const IMAGE_WIDTH: u32 = 1280;
 
@@ -13,6 +13,8 @@ const IMAGE_WIDTH: u32 = 1280;
 pub struct Observer {
     reader: ScreenReader,
     icons: Icons,
+    /// How long the last look took.
+    pub timings: Timings,
 }
 
 #[derive(Default)]
@@ -44,26 +46,32 @@ impl Icons {
 impl Observer {
     /// Elements and text are extras, so if one can't be read the agent carries on without it.
     pub fn look(&mut self) -> Result<(Screenshot, UiTree)> {
-        // OCR needs the full-size picture, because small text is lost when shrinking.
-        let full_size = capture_screen()?;
+        let mut timings = Timings::default();
 
-        let screen_text = self.reader.read(&full_size).unwrap_or_else(|error| {
+        // OCR needs the full-size picture, because small text is lost when shrinking.
+        let full_size = timings.measure("screenshot", capture_screen)?;
+
+        let screen_text = timings.measure("OCR", || self.reader.read(&full_size));
+        let screen_text = screen_text.unwrap_or_else(|error| {
             eprintln!("  Could not read the screen's text: {error:#}");
             Vec::new()
         });
 
-        let mut ui = UiTree::read(full_size.mouse_size()).unwrap_or_else(|error| {
+        let ui = timings.measure("Accessibility", || UiTree::read(full_size.mouse_size()));
+        let mut ui = ui.unwrap_or_else(|error| {
             eprintln!("  Could not read the window's elements: {error:#}");
             UiTree::default()
         });
         ui.add_screen_text(screen_text);
 
         // Icons come last, so only those that nothing else explains need describing.
-        let icons = self.icons.read(&full_size, &ui).unwrap_or_else(|error| {
+        let icons = timings.measure("icons", || self.icons.read(&full_size, &ui));
+        let icons = icons.unwrap_or_else(|error| {
             eprintln!("  Could not read the icons: {error:#}");
             Vec::new()
         });
         ui.add_icons(icons);
+        self.timings = timings;
 
         Ok((full_size.shrink(IMAGE_WIDTH), ui))
     }
@@ -71,20 +79,23 @@ impl Observer {
 
 /// Shows what the agent sees, without contacting the AI or touching anything.
 pub fn print_view() -> Result<()> {
-    let started = Instant::now();
-    let (_, ui) = Observer::default().look()?;
-    let took = started.elapsed();
+    let mut observer = Observer::default();
+    let (_, ui) = observer.look()?;
+    let first = observer.timings.clone();
+
+    // The first look also loads the models, so look again to see the usual speed.
+    observer.look()?;
 
     let count = |role| ui.elements.iter().filter(|element| element.info.role == role).count();
     let (from_ocr, icons) = (count("ScreenText"), count("Icon"));
 
     println!("Front app: {}\n{}", ui.app, ui.to_prompt());
     println!(
-        "\n{} elements: {} from Accessibility, {from_ocr} from OCR, {icons} icons, in {} ms",
+        "\n{} elements: {} from Accessibility, {from_ocr} from OCR, {icons} icons",
         ui.elements.len(),
         ui.elements.len() - from_ocr - icons,
-        took.as_millis()
     );
+    println!("First look:  {first}\nSecond look: {}", observer.timings);
 
     Ok(())
 }
