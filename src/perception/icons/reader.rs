@@ -3,11 +3,11 @@ use super::{
     files::models_folder,
 };
 use crate::{
-    capture::screenshot::Screenshot,
+    capture::{diff::{Change, compare}, screenshot::Screenshot},
     perception::element::{Frame, UiElement},
 };
 use anyhow::Result;
-use image::{DynamicImage, RgbImage, imageops};
+use image::{DynamicImage, RgbImage, RgbaImage, imageops};
 use std::time::{Duration, Instant};
 
 /// Describing is slow, so stop after this long. The rest get their turn on the next look.
@@ -20,6 +20,32 @@ pub struct IconReader {
     detector: Detector,
     captioner: Captioner,
     cache: CaptionCache,
+    last: LastSearch,
+}
+
+/// Where icons were found last time, because searching again is slow and an unchanged screen has
+/// its icons in the same places.
+#[derive(Default)]
+struct LastSearch(Option<(RgbaImage, Vec<IconBox>)>);
+
+impl LastSearch {
+    /// Runs `search` only if the screen has changed.
+    fn find(
+        &mut self,
+        screen: &RgbaImage,
+        search: impl FnOnce() -> Result<Vec<IconBox>>,
+    ) -> Result<Vec<IconBox>> {
+        if let Some((before, found)) = &self.0
+            && compare(before, screen) == Change::None
+        {
+            return Ok(found.clone());
+        }
+
+        let found = search()?;
+        self.0 = Some((screen.clone(), found.clone()));
+
+        Ok(found)
+    }
 }
 
 impl IconReader {
@@ -34,13 +60,14 @@ impl IconReader {
             detector: Detector::load(&folder)?,
             captioner: Captioner::load(&folder)?,
             cache: CaptionCache::default(),
+            last: LastSearch::default(),
         }))
     }
 
     /// Describes the icons that aren't already explained by a `known` element.
     pub fn read(&mut self, shot: &Screenshot, known: &[&UiElement]) -> Result<Vec<UiElement>> {
         let picture = DynamicImage::ImageRgba8(shot.image.clone()).to_rgb8();
-        let found = self.detector.find(&picture)?;
+        let found = self.last.find(&shot.image, || self.detector.find(&picture))?;
 
         let started = Instant::now();
         let mut elements = Vec::new();
@@ -118,6 +145,18 @@ mod tests {
     }
 
     #[test]
+    fn only_searches_again_when_the_screen_changes() {
+        let screen = |brightness| RgbaImage::from_pixel(64, 64, image::Rgba([brightness; 4]));
+        let icon = IconBox { left: 1.0, top: 1.0, right: 9.0, bottom: 9.0, confidence: 0.9 };
+        let mut last = LastSearch::default();
+
+        assert_eq!(last.find(&screen(10), || Ok(vec![icon])).unwrap(), [icon]);
+        assert_eq!(last.find(&screen(10), || panic!("searched again")).unwrap(), [icon]);
+        assert!(last.find(&screen(200), || Ok(vec![])).unwrap().is_empty());
+        assert!(last.find(&screen(200), || panic!("searched again")).unwrap().is_empty());
+    }
+
+    #[test]
     fn pixels_become_mouse_coordinates() {
         let icon = IconBox { left: 100.0, top: 40.0, right: 140.0, bottom: 80.0, confidence: 0.9 };
 
@@ -139,5 +178,25 @@ mod tests {
         assert!(is_icon_sized(&frame(0.0, 0.0, 24.0, 24.0)));
         assert!(!is_icon_sized(&frame(0.0, 0.0, 3.0, 24.0)));
         assert!(!is_icon_sized(&frame(0.0, 0.0, 700.0, 100.0)));
+    }
+
+    /// Needs the downloaded models: cargo test -- --ignored --nocapture reuses_the_last_search
+    #[test]
+    #[ignore]
+    fn reuses_the_last_search() {
+        let picture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/icons.png");
+        let shot = Screenshot { image: image::open(picture).unwrap().to_rgba8(), scale: 2.0 };
+        let mut reader = IconReader::load().unwrap().expect("the models are missing");
+
+        let mut look = || {
+            let started = Instant::now();
+            let icons = reader.read(&shot, &[]).unwrap();
+            println!("{} icons in {:?}", icons.len(), started.elapsed());
+            icons
+        };
+
+        let first = look();
+        assert!(!first.is_empty());
+        assert_eq!(look(), first);
     }
 }
