@@ -14,6 +14,8 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub const WORKER_FLAG: &str = "--worker";
+/// How long macOS needs to hide our window and bring the previous app back.
+const TIME_TO_HIDE: Duration = Duration::from_millis(500);
 const TIME_TO_STOP_TIDILY: Duration = Duration::from_millis(700);
 
 /// The agent that is working now, if any.
@@ -34,14 +36,28 @@ impl Agent {
 
 #[tauri::command]
 pub async fn start(app: AppHandle, agent: State<'_, Agent>, request: Request) -> Result<(), String> {
+    const BUSY: &str = "The agent is already busy";
+    if agent.lock().is_some() {
+        return Err(BUSY.to_string());
+    }
+
+    // Otherwise the agent would look at our own window instead of the app you want to use.
+    if matches!(request, Request::Run { .. }) {
+        app.hide().ok();
+        tokio::time::sleep(TIME_TO_HIDE).await;
+    }
+
     let job = Job { api_key: saved_key(), request };
 
     let mut running = agent.lock();
     if running.is_some() {
-        return Err("The agent is already busy".to_string());
+        return Err(BUSY.to_string());
     }
 
-    let (worker, stdout) = launch(&job).map_err(|error| format!("Could not start the agent: {error}"))?;
+    let (worker, stdout) = launch(&job).map_err(|error| {
+        app.show().ok();
+        format!("Could not start the agent: {error}")
+    })?;
     *running = Some(worker);
 
     thread::spawn(move || pass_on_messages(&app, stdout));
@@ -115,6 +131,7 @@ fn pass_on_messages(app: &AppHandle, stdout: ChildStdout) {
         None => Message::Failed("The agent ended unexpectedly".to_string()),
     };
     show(app, &last);
+    app.show().ok();
 }
 
 fn show(app: &AppHandle, message: &Message) {

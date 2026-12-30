@@ -80,6 +80,11 @@ export function App() {
             : "Groq receives the text on your main screen, but no pictures."}
         </p>
 
+        <p className="hint">
+          This window hides while I work. To stop, choose Stop in a pop-up, push the mouse into the
+          top-left corner, or click RustDive in the Dock.
+        </p>
+
         <div className="buttons">
           {busy ? (
             <button type="button" className="stop" disabled={state.status === "stopping"} onClick={stop}>
