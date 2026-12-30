@@ -1,6 +1,6 @@
 use super::action::Decision;
 use crate::{
-    capture::screenshot::Screenshot, inference::groq::GroqClient, perception::tree::UiTree,
+    capture::screenshot::Screenshot, inference::groq::{GroqClient, OnWait}, perception::tree::UiTree,
 };
 use anyhow::Result;
 
@@ -50,6 +50,7 @@ pub async fn decide(
     history: &str,
     shot: Option<&Screenshot>,
     ui: &UiTree,
+    on_wait: OnWait<'_>,
 ) -> Result<Decision> {
     let prompt = format!(
         "Goal: {goal}\n\nSo far:\n{history}\n\nFront app: {}\nElements:\n{}\n\nWhat is the next action?",
@@ -59,11 +60,11 @@ pub async fn decide(
 
     match shot {
         Some(shot) => {
-            groq.ask_json_about_image(SYSTEM_PROMPT, &prompt, &shot.to_jpeg()?)
+            groq.ask_json_about_image(SYSTEM_PROMPT, &prompt, &shot.to_jpeg()?, on_wait)
                 .await
         }
         None => {
-            groq.ask_json(&format!("{SYSTEM_PROMPT}{NO_SCREENSHOT}"), &prompt)
+            groq.ask_json(&format!("{SYSTEM_PROMPT}{NO_SCREENSHOT}"), &prompt, on_wait)
                 .await
         }
     }

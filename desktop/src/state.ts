@@ -76,6 +76,8 @@ function addToStep(step: Step, event: Exclude<AgentEvent, { type: "thinking" }>)
   switch (event.type) {
     case "decided":
       return { ...step, ...event.data };
+    case "waiting":
+      return note("info", `Reached Groq's limit for now, waiting ${event.data.seconds}s`);
     case "asking":
       return { ...step, waiting: true };
     case "allowed":

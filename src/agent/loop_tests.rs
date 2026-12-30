@@ -37,6 +37,7 @@ impl Brain for Script {
         _: &Screenshot,
         _: &UiTree,
         _: Mode,
+        _: &dyn Fn(Event),
     ) -> Result<Decision> {
         self.seen.borrow_mut().push(history.to_string());
         let action = self.replies.borrow_mut().pop_front().context("The AI is unreachable")?;
@@ -128,10 +129,10 @@ async fn a_suggestion_says_what_would_happen() {
     let (shot, ui) = PretendMac::new(|| Answer::Allow).look().unwrap();
     let brain = Script::new(&[TYPE, r#"{"type": "click_element", "id": 9}"#]);
 
-    let good = suggest_from(&brain, &shot, &ui, "Say hello", Mode::Vision).await.unwrap();
+    let good = suggest_from(&brain, &shot, &ui, "Say hello", Mode::Vision, &|_| {}).await.unwrap();
     assert!(good.contains("type \"hello\"") && good.contains("would ask you"), "{good}");
 
-    let bad = suggest_from(&brain, &shot, &ui, "Say hello", Mode::Vision).await.unwrap();
+    let bad = suggest_from(&brain, &shot, &ui, "Say hello", Mode::Vision, &|_| {}).await.unwrap();
     assert!(bad.contains("rejected"), "{bad}");
 }
 

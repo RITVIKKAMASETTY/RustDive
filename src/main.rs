@@ -44,7 +44,7 @@ async fn main() -> Result<()> {
             let groq = GroqClient::from_env()?;
             explain_sending(mode);
             wait_to_switch();
-            println!("{}", suggest(&groq, &goal, mode).await?);
+            println!("{}", suggest(&groq, &goal, mode, |event| println!("{event}")).await?);
             Ok(())
         }
         Command::Voice { mode, speak } => {

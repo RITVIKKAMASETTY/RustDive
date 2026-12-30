@@ -7,6 +7,8 @@ use std::fmt;
 pub enum Event {
     Thinking { step: u32, elements: usize },
     Decided { reason: String, action: String },
+    /// Groq is busy or a limit was reached, so the agent waits before asking again.
+    Waiting { seconds: u64 },
     /// A pop-up is waiting for the user's answer.
     Asking,
     Allowed,
@@ -36,6 +38,9 @@ impl fmt::Display for Event {
                 write!(f, "  Reason: {reason}\n  Action: {action}")
             }
             Event::Effect(effect) => write!(f, "  Effect: {effect}"),
+            Event::Waiting { seconds } => {
+                write!(f, "  Reached Groq's limit for now, waiting {seconds}s")
+            }
             Event::Asking => write!(f, "  Waiting for your answer in the pop-up"),
             Event::Allowed => write!(f, "  Allowed"),
             Event::Skipped => write!(f, "  Skipped"),

@@ -27,6 +27,9 @@ const DEFAULT_SPEECH_MODEL: &str = "whisper-large-v3-turbo";
 
 const MAX_TRIES: u32 = 3;
 
+/// Called with the number of seconds each time a request has to wait for Groq.
+pub type OnWait<'a> = &'a dyn Fn(u64);
+
 /// Holds one HTTP client so every request can reuse the same connection.
 pub struct GroqClient {
     http: reqwest::Client,
@@ -91,12 +94,17 @@ impl GroqClient {
         self.send(json!({
             "model": self.model,
             "messages": [{ "role": "user", "content": prompt }]
-        }))
+        }), &|_| {})
         .await
     }
 
     /// Asks for JSON and converts the answer into the Rust type `T`.
-    pub async fn ask_json<T: DeserializeOwned>(&self, system: &str, prompt: &str) -> Result<T> {
+    pub async fn ask_json<T: DeserializeOwned>(
+        &self,
+        system: &str,
+        prompt: &str,
+        on_wait: OnWait<'_>,
+    ) -> Result<T> {
         let answer = self
             .send(json!({
                 "model": self.model,
@@ -105,7 +113,7 @@ impl GroqClient {
                     { "role": "system", "content": system },
                     { "role": "user", "content": prompt }
                 ]
-            }))
+            }), on_wait)
             .await?;
 
         parse_json(&answer)
@@ -117,6 +125,7 @@ impl GroqClient {
         system: &str,
         prompt: &str,
         jpeg: &[u8],
+        on_wait: OnWait<'_>,
     ) -> Result<T> {
         let image_url = format!("data:image/jpeg;base64,{}", BASE64_STANDARD.encode(jpeg));
 
@@ -131,7 +140,7 @@ impl GroqClient {
                         { "type": "image_url", "image_url": { "url": image_url } }
                     ]}
                 ]
-            }))
+            }), on_wait)
             .await?;
 
         parse_json(&answer)
@@ -160,13 +169,8 @@ impl GroqClient {
         Ok(text.trim().to_string())
     }
 
-    async fn send(&self, body: Value) -> Result<String> {
-        let started = Instant::now();
-        let answer = self.post_with_retries(&body).await?;
-
-        let mut usage = self.usage.get();
-        usage.add(&answer, started.elapsed());
-        self.usage.set(usage);
+    async fn send(&self, body: Value, on_wait: OnWait<'_>) -> Result<String> {
+        let answer = self.post_with_retries(&body, on_wait).await?;
 
         let content = answer["choices"][0]["message"]["content"]
             .as_str()
@@ -175,10 +179,11 @@ impl GroqClient {
         Ok(content.to_string())
     }
 
-    async fn post_with_retries(&self, body: &Value) -> Result<Value> {
+    async fn post_with_retries(&self, body: &Value, on_wait: OnWait<'_>) -> Result<Value> {
         let mut attempt = 1;
 
         loop {
+            let started = Instant::now();
             let response = self
                 .http
                 .post(URL)
@@ -189,7 +194,14 @@ impl GroqClient {
                 .context("Could not reach Groq")?;
 
             let error = match read_reply(response).await {
-                Ok(reply) => return Ok(reply),
+                Ok(reply) => {
+                    // Only the last try counts, because waiting isn't the model's fault.
+                    let mut usage = self.usage.get();
+                    usage.add(&reply, started.elapsed());
+                    self.usage.set(usage);
+
+                    return Ok(reply);
+                }
                 Err(error) => error,
             };
             let wait = error.downcast_ref().and_then(|error| wait_time(error, attempt));
@@ -197,7 +209,7 @@ impl GroqClient {
                 return Err(error);
             };
 
-            eprintln!("  {error}. Trying again in {:.0}s", wait.as_secs_f64().ceil());
+            on_wait(wait.as_secs_f64().ceil() as u64);
             sleep(wait).await;
             attempt += 1;
         }

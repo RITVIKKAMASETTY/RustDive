@@ -16,7 +16,7 @@ pub struct Counts {
     pub problems: u32,
 }
 
-/// Counts events as they happen, and how long was spent waiting for the user.
+/// Counts events as they happen, and how long was spent waiting for the user or for Groq's limits.
 #[derive(Default)]
 pub struct Counter {
     pub counts: Counts,
@@ -32,6 +32,8 @@ impl Counter {
             Event::Rejected(_) => self.counts.rejected += 1,
             Event::Failed(_) => self.counts.failed += 1,
             Event::Problem(_) => self.counts.problems += 1,
+            // Groq's limits depend on the user's plan, not on the agent.
+            Event::Waiting { seconds } => self.waited += Duration::from_secs(*seconds),
             Event::Asking => self.asked_at = Some(now),
             Event::Allowed => self.stop_waiting(now),
             Event::Skipped => {
@@ -60,6 +62,7 @@ mod tests {
 
         for (second, event) in [
             (0, Event::Thinking { step: 1, elements: 9 }),
+            (0, Event::Waiting { seconds: 1 }),
             (2, Event::Asking),
             (5, Event::Allowed),
             (6, Event::Failed("moved".to_string())),
@@ -71,6 +74,6 @@ mod tests {
         }
 
         assert_eq!(counter.counts, Counts { steps: 2, skipped: 1, failed: 1, ..Counts::default() });
-        assert_eq!(counter.waited, Duration::from_secs(3 + 4));
+        assert_eq!(counter.waited, Duration::from_secs(1 + 3 + 4));
     }
 }

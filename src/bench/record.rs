@@ -20,7 +20,7 @@ pub struct Record {
     pub passed: bool,
     /// Whether the AI said it was done.
     pub claimed: bool,
-    /// Without the time spent waiting for the user.
+    /// Without the time spent waiting for the user or for Groq's limits.
     pub seconds: f64,
     /// The part of `seconds` spent waiting for the AI.
     pub ai_seconds: f64,

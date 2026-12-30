@@ -1,6 +1,7 @@
 use super::{
     action::{Action, Decision},
     decide::decide,
+    event::Event,
     observe::Observer,
     task::Mode,
 };
@@ -28,6 +29,7 @@ pub(crate) trait Brain {
         shot: &Screenshot,
         ui: &UiTree,
         mode: Mode,
+        report: &dyn Fn(Event),
     ) -> Result<Decision>;
 }
 
@@ -55,10 +57,11 @@ impl Brain for GroqClient {
         shot: &Screenshot,
         ui: &UiTree,
         mode: Mode,
+        report: &dyn Fn(Event),
     ) -> Result<Decision> {
         let visible = (mode == Mode::Vision).then_some(shot);
 
-        decide(self, goal, history, visible, ui).await
+        decide(self, goal, history, visible, ui, &|seconds| report(Event::Waiting { seconds })).await
     }
 }
 

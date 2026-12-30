@@ -43,10 +43,15 @@ pub async fn run_task(
 }
 
 /// Asks the AI for its first action, checks it, and describes it without doing it.
-pub async fn suggest(groq: &GroqClient, goal: &str, mode: Mode) -> Result<String> {
+pub async fn suggest(
+    groq: &GroqClient,
+    goal: &str,
+    mode: Mode,
+    report: impl Fn(Event),
+) -> Result<String> {
     let mut observer = Observer::default();
     let (shot, ui) = observer.look()?;
-    let suggestion = suggest_from(groq, &shot, &ui, goal, mode).await?;
+    let suggestion = suggest_from(groq, &shot, &ui, goal, mode, &report).await?;
 
     Ok(format!(
         "\nFront app: {}, {} elements\nLooking:   {}\n\n{suggestion}\n\nUsed {}",
@@ -63,9 +68,10 @@ pub(super) async fn suggest_from(
     ui: &UiTree,
     goal: &str,
     mode: Mode,
+    report: &dyn Fn(Event),
 ) -> Result<String> {
     let nothing_yet = History::default().to_prompt();
-    let decision = brain.decide(goal, &nothing_yet, shot, ui, mode).await?;
+    let decision = brain.decide(goal, &nothing_yet, shot, ui, mode, report).await?;
 
     let verdict = match check(&decision.action, ui, mode) {
         Ok(()) => "Next:   it would ask you, then do it. Nothing was done.".to_string(),
@@ -105,7 +111,7 @@ pub(super) async fn run_loop(
         // Decide
         report(Event::Thinking { step, elements: ui.elements.len() });
         let steps_so_far = history.to_prompt();
-        let thinking = brain.decide(goal, &steps_so_far, &shot, &ui, mode);
+        let thinking = brain.decide(goal, &steps_so_far, &shot, &ui, mode, &report);
         let decision = match world.unless_stopped(thinking).await? {
             Ok(decision) => decision,
             Err(error) => {
