@@ -3,6 +3,7 @@
 use crate::{
     inference::groq::GroqClient, perception::icons::finder::IconFinder,
     safety::permissions::check_permissions,
+    voice::permission::{Microphone, check_microphone},
 };
 use std::fmt;
 
@@ -59,6 +60,17 @@ pub async fn check_setup() -> Vec<Check> {
         ),
     ];
     checks.extend(check_groq().await);
+    let microphone = check_microphone().unwrap_or(Microphone::Blocked);
+    checks.push(Check::new(
+        "Microphone permission",
+        microphone == Microphone::Allowed,
+        State::Optional(match microphone {
+            Microphone::NotAskedYet => "macOS will ask the first time you use --voice".to_string(),
+            _ => "for spoken tasks, allow your terminal in System Settings > Privacy & Security > \
+                  Microphone, then reopen it"
+                .to_string(),
+        }),
+    ));
     checks.push(Check::new(
         "Icon models",
         IconFinder::is_available(),

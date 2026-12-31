@@ -1,5 +1,6 @@
 use super::{
     listener::{Listener, State},
+    permission::ensure_microphone,
     recording::{Recording, mix_to_mono},
 };
 use anyhow::{Context, Result, bail};
@@ -16,6 +17,8 @@ const NO_SOUND_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Records from the default microphone until the speaker goes quiet.
 pub fn record_speech() -> Result<Recording> {
+    ensure_microphone()?;
+
     let device = cpal::default_host()
         .default_input_device()
         .context("No microphone found")?;
@@ -45,8 +48,7 @@ pub fn record_speech() -> Result<Recording> {
             State::WaitingForSpeech | State::Speaking => {}
             State::Finished => return Ok(recording),
             State::HeardNothing if recording.is_dead_silent() => bail!(
-                "The microphone is blocked or muted. Enable it for the app you run this from in \
-                 System Settings > Privacy & Security > Microphone, then quit and reopen that app."
+                "The microphone sends no sound at all. Check the input volume in System Settings > Sound"
             ),
             State::HeardNothing => bail!("I didn't hear anything"),
         }
