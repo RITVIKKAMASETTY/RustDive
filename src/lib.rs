@@ -9,6 +9,7 @@ pub mod executor;
 pub mod inference;
 pub mod log;
 pub mod memory;
+pub mod notify;
 pub mod perception;
 pub mod safety;
 pub mod setup;

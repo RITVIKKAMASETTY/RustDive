@@ -15,6 +15,7 @@ use rustdive::{
     },
     inference::groq::GroqClient,
     log::{LOG_FILE, Log, read_last},
+    notify::notify,
     safety::stop::StopButton,
     setup::check_setup,
     voice::{goal::listen_for_goal, speak::speak as say},
@@ -93,11 +94,13 @@ async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool, log: &Log) 
 
     log.say(format!("\nUsed {}\n{}", groq.usage(), groq.allowance()));
 
+    let words = match &result {
+        Ok(outcome) => outcome.to_string(),
+        Err(_) => "Something went wrong. Check the terminal.".to_string(),
+    };
+    show_notification(&words, log);
+
     if speak {
-        let words = match &result {
-            Ok(outcome) => outcome.to_string(),
-            Err(_) => "Something went wrong. Check the terminal.".to_string(),
-        };
         // Losing the voice shouldn't hide the real result.
         if let Err(error) = say(&words) {
             log.say(format!("{error:#}"));
@@ -105,6 +108,13 @@ async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool, log: &Log) 
     }
 
     result.map(|_| ())
+}
+
+/// Only an extra, so failing to show it changes nothing.
+fn show_notification(text: &str, log: &Log) {
+    if let Err(error) = notify(text) {
+        log.say(format!("{error:#}"));
+    }
 }
 
 /// Says what will be sent to Groq, and how to stop.
@@ -147,10 +157,12 @@ async fn bench(groq: &GroqClient, name: Option<&str>, mode: Mode, log: &Log) -> 
             break;
         };
         record::save(&record, results)?;
-        match &record.problem {
-            None => log.say(format!("\nPassed in {:.1}s", record.seconds)),
-            Some(problem) => log.say(format!("\nNot passed: {problem}")),
-        }
+        let verdict = match &record.problem {
+            None => format!("Passed in {:.1}s", record.seconds),
+            Some(problem) => format!("Not passed: {problem}"),
+        };
+        log.say(format!("\n{verdict}"));
+        show_notification(&format!("{}: {verdict}", task.name), log);
     }
 
     log.say(format!("\n{}\n\n{}", to_table(&record::load(results)?), groq.allowance()));
