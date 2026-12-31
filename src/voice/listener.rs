@@ -1,5 +1,10 @@
-/// Louder than this counts as speech. Quiet rooms are usually well below it.
-const SPEECH_LEVEL: f32 = 0.01;
+/// Speech is never quieter than this. Quiet rooms are usually well below it.
+const MIN_SPEECH_LEVEL: f32 = 0.01;
+/// Speech is at least this many times louder than the room.
+const ABOVE_NOISE: f32 = 3.0;
+/// How fast the idea of the room's noise can rise, as a share of the difference per second. It has
+/// to be slow, or a long sentence would start to count as noise.
+const NOISE_RISE: f32 = 0.05;
 
 const QUIET_BEFORE_STOPPING: f64 = 1.5;
 const MAX_WAIT_FOR_SPEECH: f64 = 8.0;
@@ -18,7 +23,9 @@ pub struct Listener {
     rate: f64,
     seconds: f64,
     quiet_seconds: f64,
-    heard_speech: bool,
+    speech_seconds: f64,
+    /// How loud the room is when nobody speaks.
+    noise: f32,
 }
 
 impl Listener {
@@ -27,8 +34,20 @@ impl Listener {
             rate: f64::from(rate),
             seconds: 0.0,
             quiet_seconds: 0.0,
-            heard_speech: false,
+            speech_seconds: 0.0,
+            noise: 0.0,
         }
+    }
+
+    pub fn speech_seconds(&self) -> f64 {
+        self.speech_seconds
+    }
+
+    /// Gets ready for the next sentence, but remembers how loud the room is.
+    pub fn start_again(&mut self) {
+        self.seconds = 0.0;
+        self.quiet_seconds = 0.0;
+        self.speech_seconds = 0.0;
     }
 
     /// Takes the next piece of sound and says what to do.
@@ -36,14 +55,24 @@ impl Listener {
         let length = samples.len() as f64 / self.rate;
         self.seconds += length;
 
-        if loudness(samples) >= SPEECH_LEVEL {
-            self.heard_speech = true;
+        let loudness = loudness(samples);
+        let is_speech = loudness >= MIN_SPEECH_LEVEL.max(self.noise * ABOVE_NOISE);
+
+        // Any quieter moment shows the real noise. Even speech has those between words.
+        self.noise = if loudness < self.noise {
+            loudness
+        } else {
+            self.noise + (loudness - self.noise) * (NOISE_RISE * length as f32).min(1.0)
+        };
+
+        if is_speech {
+            self.speech_seconds += length;
             self.quiet_seconds = 0.0;
         } else {
             self.quiet_seconds += length;
         }
 
-        match self.heard_speech {
+        match self.speech_seconds > 0.0 {
             true if self.quiet_seconds >= QUIET_BEFORE_STOPPING => State::Finished,
             true if self.seconds >= MAX_LENGTH => State::Finished,
             true => State::Speaking,
