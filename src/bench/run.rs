@@ -11,6 +11,7 @@ use crate::{
         world::{Brain, Mac, World},
     },
     inference::groq::GroqClient,
+    memory::history::History,
     safety::stop::StopButton,
 };
 use anyhow::{Context, Error, Result};
@@ -58,7 +59,7 @@ async fn measure(
     let counter = RefCell::new(Counter::default());
     let started = Instant::now();
 
-    let result = run_loop(brain, world, &task.goal, mode, |event| {
+    let result = run_loop(brain, world, &task.goal, mode, History::default(), |event| {
         counter.borrow_mut().add(&event, Instant::now());
         report(&event);
     })

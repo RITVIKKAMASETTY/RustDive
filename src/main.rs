@@ -15,6 +15,7 @@ use rustdive::{
     },
     inference::groq::GroqClient,
     log::{LOG_FILE, Log, read_last},
+    memory::history::History,
     notify::notify,
     safety::stop::StopButton,
     setup::check_setup,
@@ -65,7 +66,7 @@ async fn use_ai(command: Command, log: &Log) -> Result<()> {
 
     match command {
         Command::Run { goal, mode, speak } => {
-            run(&groq, &goal, mode, speak, log, &stop_button()).await?;
+            run(&groq, &goal, mode, History::default(), speak, log, &stop_button()).await?;
             Ok(())
         }
         Command::Listen { mode } => listen(&groq, mode, log).await,
@@ -79,7 +80,7 @@ async fn use_ai(command: Command, log: &Log) -> Result<()> {
         }
         Command::Voice { mode, speak } => match listen_for_goal(&groq).await? {
             Some(goal) => {
-                run(&groq, &goal, mode, speak, log, &stop_button()).await?;
+                run(&groq, &goal, mode, History::default(), speak, log, &stop_button()).await?;
                 Ok(())
             }
             None => {
@@ -109,6 +110,8 @@ async fn listen(groq: &GroqClient, mode: Mode, log: &Log) -> Result<()> {
     log.say("\nSay \"Computer\" and then a task, such as: Computer, open TextEdit.");
     log.say("Say \"Computer, stop\" to stop a task, or \"Computer, goodbye\" to finish.");
 
+    let mut earlier_tasks = Vec::new();
+
     loop {
         log.say("\nListening...");
         let task = tokio::select! {
@@ -119,7 +122,7 @@ async fn listen(groq: &GroqClient, mode: Mode, log: &Log) -> Result<()> {
 
         let stop = StopButton::default();
         let ctrl_c = tokio::spawn(stop_on_ctrl_c(stop.clone()));
-        let work = run(groq, &task, mode, false, log, &stop);
+        let work = run(groq, &task, mode, History::after(&earlier_tasks), false, log, &stop);
         let (result, goodbye) = while_listening(&mut ears, &stop, work).await;
         // Each task counts its own presses, so an old one mustn't force the program to end.
         ctrl_c.abort();
@@ -131,6 +134,7 @@ async fn listen(groq: &GroqClient, mode: Mode, log: &Log) -> Result<()> {
             log.say(format!("Error: {error:#}"));
             format!("That didn't work. {error}")
         });
+        earlier_tasks.push(format!("{task} ({words})"));
         if let Err(error) = ears.while_covered(|| say(&words)) {
             log.say(format!("{error:#}"));
         }
@@ -148,6 +152,7 @@ async fn run(
     groq: &GroqClient,
     goal: &str,
     mode: Mode,
+    history: History,
     speak: bool,
     log: &Log,
     stop: &StopButton,
@@ -155,7 +160,7 @@ async fn run(
     log.say(format!("Goal: {goal}"));
     explain(mode, log);
 
-    let result = run_task(groq, goal, mode, stop, |event| log.say(event)).await;
+    let result = run_task(groq, goal, mode, history, stop, |event| log.say(event)).await;
 
     if let Ok(outcome) = &result {
         log.say(format!("\n{outcome}"));

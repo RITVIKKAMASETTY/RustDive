@@ -7,7 +7,8 @@ use super::{
     world::{Brain, World},
 };
 use crate::{
-    capture::screenshot::Screenshot, inference::error::GroqError, perception::tree::UiTree,
+    capture::screenshot::Screenshot, inference::error::GroqError, memory::history::History,
+    perception::tree::UiTree,
     safety::confirm::Answer,
 };
 use anyhow::{Context, Result, bail};
@@ -154,7 +155,7 @@ impl World for PretendMac {
 async fn run(brain: &Script, mac: &mut PretendMac) -> (Result<Outcome>, Vec<Event>) {
     let events = RefCell::new(Vec::new());
     let report = |event| events.borrow_mut().push(event);
-    let result = run_loop(brain, mac, "Say hello", Mode::Vision, report).await;
+    let result = run_loop(brain, mac, "Say hello", Mode::Vision, History::default(), report).await;
 
     (result, events.into_inner())
 }

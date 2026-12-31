@@ -1,15 +1,25 @@
 use std::collections::VecDeque;
 
 const MAX_ENTRIES: usize = 10;
+const MAX_TASKS: usize = 3;
 
 /// Remembers the most recent steps, so the AI knows what it has already tried.
 #[derive(Default)]
 pub struct History {
+    /// Tasks done before this one, so "now close it" makes sense.
+    earlier_tasks: Vec<String>,
     entries: VecDeque<String>,
     total: usize,
 }
 
 impl History {
+    /// Starts a new task that may refer to earlier ones. Only the last few are kept.
+    pub fn after(earlier_tasks: &[String]) -> Self {
+        let skip = earlier_tasks.len().saturating_sub(MAX_TASKS);
+
+        Self { earlier_tasks: earlier_tasks[skip..].to_vec(), ..Self::default() }
+    }
+
     pub fn add(&mut self, entry: impl Into<String>) {
         self.total += 1;
         self.entries.push_back(format!("{}. {}", self.total, entry.into()));
@@ -21,17 +31,34 @@ impl History {
 
     /// The remembered steps as text for the AI, oldest first.
     pub fn to_prompt(&self) -> String {
-        if self.entries.is_empty() {
-            return "Nothing yet.".to_string();
+        let mut lines = Vec::new();
+        if !self.earlier_tasks.is_empty() {
+            lines.push("Earlier tasks, already over. Only the current goal needs doing:".to_string());
+            lines.extend(self.earlier_tasks.iter().map(|task| format!("- {task}")));
+            lines.push("For the current goal:".to_string());
         }
+        if self.entries.is_empty() {
+            lines.push("Nothing yet.".to_string());
+        }
+        lines.extend(self.entries.iter().cloned());
 
-        self.entries.iter().cloned().collect::<Vec<_>>().join("\n")
+        lines.join("\n")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mentions_the_last_few_tasks() {
+        let tasks = ["one", "two", "three", "four"].map(str::to_string);
+        let prompt = History::after(&tasks).to_prompt();
+
+        assert!(!prompt.contains("one") && prompt.contains("- two") && prompt.contains("- four"));
+        assert!(prompt.ends_with("Nothing yet."));
+        assert_eq!(History::after(&[]).to_prompt(), "Nothing yet.");
+    }
 
     #[test]
     fn starts_empty_and_lists_steps_in_order() {

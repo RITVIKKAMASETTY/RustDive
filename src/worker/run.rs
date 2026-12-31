@@ -2,6 +2,7 @@ use super::message::{Job, Message, Request};
 use crate::{
     agent::{event::Outcome, task::run_task},
     inference::groq::GroqClient,
+    memory::history::History,
     safety::stop::StopButton,
     voice::goal::listen_once,
 };
@@ -35,7 +36,7 @@ async fn do_job() -> Result<Message> {
     match job.request {
         Request::Listen => Ok(Message::Heard(listen_once(&groq).await?)),
         Request::Run { goal, mode } => {
-            let result = run_task(&groq, &goal, mode, &stop, |event| send(&Message::Event(event))).await;
+            let result = run_task(&groq, &goal, mode, History::default(), &stop, |event| send(&Message::Event(event))).await;
             send(&Message::Usage(format!("{}. {}", groq.usage(), groq.allowance())));
 
             Ok(match result {

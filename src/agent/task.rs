@@ -31,15 +31,16 @@ pub enum Mode {
 }
 
 /// Works on the goal one action at a time: look, decide, check, ask, act, repeat.
-/// `report` is called with everything that happens along the way.
+/// `history` can mention earlier tasks. `report` is called with everything that happens along the way.
 pub async fn run_task(
     groq: &GroqClient,
     goal: &str,
     mode: Mode,
+    history: History,
     stop: &StopButton,
     report: impl Fn(Event),
 ) -> Result<Outcome> {
-    run_loop(groq, &mut Mac::new(stop)?, goal, mode, report).await
+    run_loop(groq, &mut Mac::new(stop)?, goal, mode, history, report).await
 }
 
 /// Asks the AI for its first action, checks it, and describes it without doing it.
@@ -88,9 +89,9 @@ pub(crate) async fn run_loop(
     world: &mut impl World,
     goal: &str,
     mode: Mode,
+    mut history: History,
     report: impl Fn(Event),
 ) -> Result<Outcome> {
-    let mut history = History::default();
     let mut failures = 0;
     // The screen as it was before the last action, so we can see what that action did.
     let mut before_action = None;
