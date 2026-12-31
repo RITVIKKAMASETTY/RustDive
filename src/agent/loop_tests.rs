@@ -106,7 +106,7 @@ impl World for PretendMac {
         Ok((Screenshot { image, scale: 1.0 }, UiTree::default()))
     }
 
-    fn ask(&mut self, _: &str) -> Result<Answer> {
+    async fn ask(&mut self, _: &str) -> Result<Answer> {
         self.asked += 1;
         self.stopped.set(self.stop_after_asking);
 

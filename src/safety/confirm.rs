@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use std::process::Command;
+use tokio::process::Command;
 
 #[derive(Debug, PartialEq)]
 pub enum Answer {
@@ -9,7 +9,8 @@ pub enum Answer {
 }
 
 /// Asks the user in a macOS dialog, so the app being controlled can get its focus back afterwards.
-pub fn ask_user(question: &str) -> Result<Answer> {
+/// If the caller stops waiting for the answer, the dialog closes.
+pub async fn ask_user(question: &str) -> Result<Answer> {
     let output = Command::new("osascript")
         .args([
             "-e",
@@ -21,7 +22,9 @@ pub fn ask_user(question: &str) -> Result<Answer> {
             "--",
             question,
         ])
+        .kill_on_drop(true)
         .output()
+        .await
         .context("Could not show the confirmation dialog")?;
 
     Ok(read_answer(&String::from_utf8_lossy(&output.stdout)))

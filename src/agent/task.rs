@@ -157,7 +157,7 @@ pub(crate) async fn run_loop(
         // Ask
         if !matches!(action, Action::Wait { .. }) {
             report(Event::Asking);
-            match world.ask(&format!("{description}\n\nWhy: {}", decision.reason))? {
+            match world.ask(&format!("{description}\n\nWhy: {}", decision.reason)).await? {
                 Answer::Allow => report(Event::Allowed),
                 Answer::Skip => {
                     report(Event::Skipped);

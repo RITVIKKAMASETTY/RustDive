@@ -49,7 +49,7 @@ pub(crate) trait Brain {
 pub(crate) trait World {
     fn look(&mut self) -> Result<(Screenshot, UiTree)>;
     /// Asks the user whether an action is fine.
-    fn ask(&mut self, question: &str) -> Result<Answer>;
+    async fn ask(&mut self, question: &str) -> Result<Answer>;
     fn act(&mut self, action: &Action, shot: &Screenshot, ui: &UiTree) -> Result<()>;
     /// Fails if the user wants everything to stop.
     fn check_stop(&self) -> Result<()>;
@@ -121,8 +121,8 @@ impl World for Mac<'_> {
         self.observer.look()
     }
 
-    fn ask(&mut self, question: &str) -> Result<Answer> {
-        ask_user(question)
+    async fn ask(&mut self, question: &str) -> Result<Answer> {
+        self.unless_stopped(ask_user(question)).await?
     }
 
     fn act(&mut self, action: &Action, shot: &Screenshot, ui: &UiTree) -> Result<()> {
