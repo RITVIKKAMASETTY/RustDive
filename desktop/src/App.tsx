@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { type FormEvent, useEffect, useReducer, useState } from "react";
 import { History } from "./History";
-import type { Message, Mode, Request } from "./messages";
+import type { Asking, Message, Mode, Request } from "./messages";
 import { Setup } from "./Setup";
 import { initialState, update } from "./state";
 
@@ -16,6 +16,7 @@ const STATUS_TEXT = {
 export function App() {
   const [state, dispatch] = useReducer(update, initialState);
   const [mode, setMode] = useState<Mode>("vision");
+  const [asking, setAsking] = useState<Asking>("once");
   const busy = state.status !== "idle";
 
   useEffect(() => {
@@ -37,7 +38,7 @@ export function App() {
   function submit(event: FormEvent) {
     event.preventDefault();
     const goal = state.goal.trim();
-    if (goal && !busy) void start({ type: "run", goal, mode });
+    if (goal && !busy) void start({ type: "run", goal, mode, asking });
   }
 
   function stop() {
@@ -78,6 +79,21 @@ export function App() {
           {mode === "vision"
             ? "Groq receives pictures of your main screen and the text on it."
             : "Groq receives the text on your main screen, but no pictures."}
+        </p>
+
+        <label className="option">
+          <input
+            type="checkbox"
+            checked={asking === "every_step"}
+            disabled={busy}
+            onChange={(event) => setAsking(event.target.checked ? "every_step" : "once")}
+          />
+          Ask me before every step
+        </label>
+        <p className="hint">
+          {asking === "every_step"
+            ? "You approve each action in a pop-up."
+            : "You approve the task once. I ask again before anything that looks risky."}
         </p>
 
         <p className="hint">

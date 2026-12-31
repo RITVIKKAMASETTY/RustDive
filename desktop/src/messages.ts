@@ -2,7 +2,11 @@
 
 export type Mode = "vision" | "text_only";
 
-export type Request = { type: "run"; goal: string; mode: Mode } | { type: "listen" };
+export type Asking = "once" | "every_step";
+
+export type Request =
+  | { type: "run"; goal: string; mode: Mode; asking: Asking }
+  | { type: "listen" };
 
 export type AgentEvent =
   | { type: "thinking"; data: { step: number; elements: number } }

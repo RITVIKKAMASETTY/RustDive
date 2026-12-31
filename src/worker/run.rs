@@ -3,7 +3,7 @@ use crate::{
     agent::{event::Outcome, task::{Options, run_task}},
     inference::groq::GroqClient,
     memory::history::History,
-    safety::{approval::Asking, stop::StopButton},
+    safety::stop::StopButton,
     voice::goal::listen_once,
 };
 use anyhow::{Context, Result};
@@ -35,8 +35,8 @@ async fn do_job() -> Result<Message> {
 
     match job.request {
         Request::Listen => Ok(Message::Heard(listen_once(&groq).await?)),
-        Request::Run { goal, mode } => {
-            let options = Options { mode, asking: Asking::Once };
+        Request::Run { goal, mode, asking } => {
+            let options = Options { mode, asking };
             let report = |event| send(&Message::Event(event));
             let result = run_task(&groq, &goal, options, History::default(), &stop, report).await;
             send(&Message::Usage(format!("{}. {}", groq.usage(), groq.allowance())));

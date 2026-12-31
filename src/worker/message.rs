@@ -1,6 +1,9 @@
 //! What the desktop window and the agent say to each other, one line of JSON at a time.
 
-use crate::agent::{event::Event, task::Mode};
+use crate::{
+    agent::{event::Event, task::Mode},
+    safety::approval::Asking,
+};
 use serde::{Deserialize, Serialize};
 
 /// The first line sent to the agent: what to do, and the key to use for Groq.
@@ -14,7 +17,7 @@ pub struct Job {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
-    Run { goal: String, mode: Mode },
+    Run { goal: String, mode: Mode, asking: Asking },
     /// Records one spoken task and returns its text.
     Listen,
 }
@@ -38,11 +41,14 @@ mod tests {
 
     #[test]
     fn a_job_survives_the_trip() {
-        let line = r#"{"api_key": null, "request": {"type": "run", "goal": "Save", "mode": "text_only"}}"#;
+        let line = r#"{"api_key": null, "request": {"type": "run", "goal": "Save", "mode": "text_only", "asking": "every_step"}}"#;
         let job: Job = serde_json::from_str(line).unwrap();
 
         assert!(job.api_key.is_none());
-        assert_eq!(job.request, Request::Run { goal: "Save".to_string(), mode: Mode::TextOnly });
+        assert_eq!(
+            job.request,
+            Request::Run { goal: "Save".to_string(), mode: Mode::TextOnly, asking: Asking::EveryStep }
+        );
     }
 
     /// The window's TypeScript types rely on these exact shapes.
