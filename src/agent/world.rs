@@ -82,7 +82,7 @@ impl Brain for GroqClient {
         let hurried = Patience { max_wait: MAX_WAIT_FOR_VISION, on_wait: &on_wait };
 
         if mode == Mode::Vision {
-            let can_do_without = ui.elements.len() >= ENOUGH_ELEMENTS;
+            let can_do_without = ui.count_in_window() >= ENOUGH_ELEMENTS;
             let patience = if can_do_without { hurried } else { patient };
 
             match decide(self, goal, history, Some(shot), ui, patience).await {

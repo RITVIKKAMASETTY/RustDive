@@ -8,6 +8,7 @@ const MAX_VISITED: usize = 3000;
 const MAX_TIME: Duration = Duration::from_secs(2);
 const MAX_KEPT: usize = 150;
 const MAX_SCREEN_TEXT: usize = 100;
+const MAX_MENU_ITEMS: usize = 60;
 const MAX_VALUE_LENGTH: usize = 80;
 pub const HIDDEN_PASSWORD: &str = "(hidden password)";
 /// The most text to send the AI about elements, roughly 1,200 tokens. Groq's free plan allows
@@ -38,6 +39,21 @@ impl LiveElement {
     /// True for OCR text and icons, which can only be checked by comparing pictures.
     pub fn is_from_picture(&self) -> bool {
         self.handle.is_none()
+    }
+
+    /// Chooses a menu item. This works even if a pop-up has closed the menu in the meantime.
+    pub fn press_menu_item(&self) -> Result<()> {
+        let handle = self.handle.as_ref().context("the menu item can't be reached")?;
+        let now = describe(handle).context("the menu item is no longer there")?;
+
+        if now.label != self.info.label {
+            bail!("the menu has changed since the item was chosen");
+        }
+        if !handle.press() {
+            bail!("the app didn't accept this menu item");
+        }
+
+        Ok(())
     }
 
     /// Looks at the element again, because it may have moved or changed since the AI saw it.
@@ -85,6 +101,25 @@ impl UiTree {
             window: window.frame(),
             elements: walk(window, screen),
         })
+    }
+
+    /// Adds the app's menus, such as File and Edit, and the items of any that are open.
+    pub fn add_menus(&mut self, screen: (f64, f64)) {
+        let Some(bar) = self.pid.and_then(|pid| AxElement::app(pid).element("AXMenuBar")) else {
+            return;
+        };
+        let mut items = Vec::new();
+        // The first one is the Apple menu, which can restart or lock the Mac.
+        for menu in bar.children().into_iter().skip(1) {
+            read_menu(menu, screen, &mut items);
+        }
+
+        self.elements.extend(items);
+    }
+
+    /// How many elements describe the window itself. Menus are always there and say little about it.
+    pub fn count_in_window(&self) -> usize {
+        self.elements.iter().filter(|element| !element.info.role.starts_with("AXMenu")).count()
     }
 
     /// Adds text found by OCR, skipping anything already in the list.
@@ -212,6 +247,22 @@ fn walk(window: AxElement, screen: (f64, f64)) -> Vec<LiveElement> {
     found
 }
 
+/// Adds a menu, or an item in one. Goes deeper only into the part that's open.
+fn read_menu(handle: AxElement, screen: (f64, f64), items: &mut Vec<LiveElement>) {
+    if items.len() >= MAX_MENU_ITEMS || handle.flag("AXEnabled") == Some(false) {
+        return;
+    }
+    let Some(info) = describe(&handle).filter(|info| is_useful(info, screen)) else { return };
+    let is_open = handle.flag("AXSelected") == Some(true);
+    items.push(LiveElement { info, handle: Some(handle.clone()), has_cursor: false });
+
+    if is_open {
+        for item in handle.children().iter().flat_map(AxElement::children) {
+            read_menu(item, screen, items);
+        }
+    }
+}
+
 fn describe(handle: &AxElement) -> Option<UiElement> {
     let role = handle.text("AXRole")?;
     let frame = handle.frame()?;
@@ -308,6 +359,18 @@ mod tests {
         assert!(prompt.chars().count() < MAX_PROMPT_LETTERS + 100);
         assert!(prompt.contains("not shown") && prompt.starts_with("[1] "));
         assert_eq!(tree.elements.len(), 100);
+    }
+
+    /// Only prints numbers, not what's in the menus.
+    #[test]
+    #[ignore]
+    fn reads_the_real_menu_bar() {
+        let started = Instant::now();
+        let mut tree = UiTree { pid: front_app().unwrap().pid(), ..UiTree::default() };
+        tree.add_menus((10_000.0, 10_000.0));
+
+        println!("{} menus in {:?}", tree.elements.len(), started.elapsed());
+        assert!(!tree.elements.is_empty() && tree.count_in_window() == 0);
     }
 
     /// Reads the real front window, so it only runs when asked for:

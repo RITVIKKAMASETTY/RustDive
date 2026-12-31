@@ -24,6 +24,9 @@ pub fn run_action(
     match action {
         Action::ClickElement { id } => {
             let element = ui.get(*id)?;
+            if element.info.role == "AXMenuItem" {
+                return element.press_menu_item();
+            }
             if element.is_from_picture() {
                 check_area_unchanged(shot, element.info.frame)?;
             }

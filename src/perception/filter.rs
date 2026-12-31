@@ -1,11 +1,12 @@
 use super::element::UiElement;
 
-const INTERACTIVE_ROLES: [&str; 14] = [
+const INTERACTIVE_ROLES: [&str; 15] = [
     "AXButton",
     "AXCheckBox",
     "AXComboBox",
     "AXDisclosureTriangle",
     "AXLink",
+    "AXMenuBarItem",
     "AXMenuButton",
     "AXMenuItem",
     "AXPopUpButton",

@@ -91,6 +91,10 @@ fn risky_click(element: &UiElement, ui: &UiTree) -> Option<String> {
     if from_the_app && (is_any(&ui.app, &HARMLESS_APPS) || is_text_box(&element.role)) {
         return None;
     }
+    // This only opens a menu, even if it's called "Format". Its items are judged by themselves.
+    if element.role == "AXMenuBarItem" {
+        return None;
+    }
     if element.role == "Icon" {
         return Some("I'm only guessing what this icon does".to_string());
     }
@@ -150,6 +154,8 @@ mod tests {
         assert_eq!(click("Calculator", "AXButton", "Delete"), None);
         assert_eq!(click("Safari", "AXLink", "Weather in Pune"), None);
         assert_eq!(click("Mail", "AXTextField", "Subject"), None);
+        assert_eq!(click("TextEdit", "AXMenuBarItem", "Format"), None);
+        assert!(click("TextEdit", "AXMenuItem", "Move To…").is_some());
         // "send" must be a word, not part of one.
         assert_eq!(click("Safari", "AXLink", "Townsend museum"), None);
     }

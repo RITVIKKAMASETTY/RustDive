@@ -73,6 +73,14 @@ impl AxElement {
         error == AXError::Success
     }
 
+    /// Presses a button or menu item without using the mouse. Returns whether the app says it worked.
+    pub fn press(&self) -> bool {
+        // SAFETY: the element is valid, and apps ignore actions they don't know.
+        let error = unsafe { self.0.perform_action(&CFString::from_str("AXPress")) };
+
+        error == AXError::Success
+    }
+
     /// The number macOS gives the running program this belongs to.
     pub fn pid(&self) -> Option<i32> {
         let mut pid = 0;

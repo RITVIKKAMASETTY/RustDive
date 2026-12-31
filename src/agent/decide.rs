@@ -34,8 +34,8 @@ Rules:
 - Click a text field before typing into it, unless it already "has the cursor". Text must be a single line; use press_key for enter.
 - The new shortcut makes a new document or window in the front app.
 - Use open_app to open or switch to an app.
-- The user approves each action in a pop-up, which closes any open menu. Prefer shortcuts and
-  buttons to menus.
+- Clicking a MenuBarItem opens that menu, and its items are in the list on the next step. Shortcuts
+  and buttons are quicker, so prefer those.
 - "So far" lists every action already performed and what it changed. Do the goal's steps in order,
   each one once. When all of them are performed, use done at once. Never start over.
 - Check whether your last action worked. Do not repeat one that failed.

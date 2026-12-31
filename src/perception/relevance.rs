@@ -30,6 +30,8 @@ pub fn choose(elements: &[&UiElement], lines: &[String], goal: &str, max_letters
 fn score(element: &UiElement, goal_words: &HashSet<String>) -> u32 {
     let kind = match element.role.as_str() {
         "AXTextField" | "AXTextArea" | "AXSearchField" | "AXComboBox" => 60,
+        // An open menu was opened for a reason.
+        "AXMenuItem" => 70,
         "AXStaticText" | "AXHeading" => 30,
         "ScreenText" => 25,
         "Icon" if element.label.starts_with(NOT_DESCRIBED) => 10,

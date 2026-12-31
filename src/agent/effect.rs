@@ -29,6 +29,11 @@ pub fn describe_effect(before: &View, shot: &Screenshot, ui: &UiTree) -> String 
         return format!("{} is in front now", if ui.app.is_empty() { "another app" } else { &ui.app });
     }
 
+    let has_open_menu = |ui: &UiTree| ui.known().iter().any(|element| element.role == "AXMenuItem");
+    if has_open_menu(ui) && !has_open_menu(&before.ui) {
+        return "a menu opened, and its items are in the list now".to_string();
+    }
+
     let change = match (before.ui.window, ui.window) {
         (Some(old), Some(new)) if old == new => compare(&before.shot.crop(old), &shot.crop(new)),
         (None, None) => compare(&before.shot.image, &shot.image),
@@ -107,6 +112,13 @@ mod tests {
         let after = view("Calculator", &[("ScreenText", "Step 5: thinking...", 1100.0)], 200);
 
         assert!(effect(&before, &after).contains("nothing in the window changed"));
+    }
+
+    #[test]
+    fn notices_an_open_menu() {
+        let after = view("TextEdit", &[("AXMenuItem", "Rename…", 10.0)], 0);
+
+        assert!(effect(&view("TextEdit", &[], 0), &after).contains("a menu opened"));
     }
 
     #[test]

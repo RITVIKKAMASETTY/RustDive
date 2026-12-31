@@ -60,6 +60,8 @@ impl Observer {
             eprintln!("  Could not read the window's elements: {error:#}");
             UiTree::default()
         });
+        // Before the OCR text, so the words in the menus aren't listed twice.
+        timings.measure("menus", || ui.add_menus(full_size.mouse_size()));
         ui.add_screen_text(screen_text);
 
         // Collect the icons last, so only those that nothing else explains need describing.
