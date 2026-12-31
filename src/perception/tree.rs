@@ -1,4 +1,4 @@
-use super::{ax::AxElement, element::UiElement, filter::is_useful, front_app::front_app, fusion::new_text, relevance::choose};
+use super::{ax::AxElement, element::{Frame, UiElement}, filter::is_useful, front_app::front_app, fusion::new_text, relevance::choose};
 use anyhow::{Context, Result, bail};
 use std::time::{Duration, Instant};
 
@@ -9,6 +9,7 @@ const MAX_TIME: Duration = Duration::from_secs(2);
 const MAX_KEPT: usize = 150;
 const MAX_SCREEN_TEXT: usize = 100;
 const MAX_VALUE_LENGTH: usize = 80;
+pub const HIDDEN_PASSWORD: &str = "(hidden password)";
 /// The most text to send the AI about elements, roughly 1,200 tokens. Groq's free plan allows
 /// 7,000 a minute, and the picture and instructions take about 2,500.
 const MAX_PROMPT_LETTERS: usize = 3000;
@@ -63,6 +64,8 @@ pub struct UiTree {
     pub app: String,
     /// The app's process number, for noticing when another app comes to the front.
     pub pid: Option<i32>,
+    /// Where the window is. Text found in the screenshot can be outside it, in another app.
+    pub window: Option<Frame>,
     pub elements: Vec<LiveElement>,
 }
 
@@ -79,6 +82,7 @@ impl UiTree {
         Ok(Self {
             app: app.text("AXTitle").unwrap_or_default(),
             pid: app.pid(),
+            window: window.frame(),
             elements: walk(window, screen),
         })
     }
@@ -99,6 +103,40 @@ impl UiTree {
     pub fn add_icons(&mut self, icons: Vec<UiElement>) {
         self.elements
             .extend(icons.into_iter().map(LiveElement::from_picture));
+    }
+
+    /// Whether typing would go into a text box.
+    pub fn has_cursor(&self) -> bool {
+        self.elements.iter().any(|element| element.has_cursor)
+    }
+
+    pub fn is_typing_a_password(&self) -> bool {
+        self.elements.iter().any(|element| element.has_cursor && element.info.value == HIDDEN_PASSWORD)
+    }
+
+    /// A made-up window for tests.
+    #[cfg(test)]
+    pub fn pretend(app: &str, elements: Vec<UiElement>) -> Self {
+        let elements = elements.into_iter().map(LiveElement::from_picture).collect();
+
+        let window = Frame { x: 0.0, y: 0.0, width: 1000.0, height: 1000.0 };
+
+        Self { app: app.to_string(), pid: None, window: Some(window), elements }
+    }
+
+    /// A window with one text box that has the cursor.
+    #[cfg(test)]
+    pub fn pretend_typing(app: &str, value: &str) -> Self {
+        let field = UiElement {
+            role: "AXTextField".to_string(),
+            label: String::new(),
+            value: value.to_string(),
+            frame: Frame { x: 0.0, y: 0.0, width: 100.0, height: 20.0 },
+        };
+        let mut tree = Self::pretend(app, vec![field]);
+        tree.elements[0].has_cursor = true;
+
+        tree
     }
 
     pub fn known(&self) -> Vec<&UiElement> {
@@ -181,7 +219,7 @@ fn describe(handle: &AxElement) -> Option<UiElement> {
     // Never read what is typed in a password field.
     let is_password = handle.text("AXSubrole").as_deref() == Some("AXSecureTextField");
     let value = if is_password {
-        "(hidden password)".to_string()
+        HIDDEN_PASSWORD.to_string()
     } else {
         shorten(&handle.text("AXValue").unwrap_or_default())
     };
@@ -195,7 +233,7 @@ fn describe(handle: &AxElement) -> Option<UiElement> {
     Some(UiElement { role, label: shorten(&label), value, frame })
 }
 
-fn is_text_box(role: &str) -> bool {
+pub fn is_text_box(role: &str) -> bool {
     matches!(role, "AXTextField" | "AXTextArea" | "AXSearchField" | "AXComboBox")
 }
 
@@ -211,7 +249,6 @@ fn shorten(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::perception::element::Frame;
 
     #[test]
     fn shortens_long_text_safely() {
@@ -230,6 +267,7 @@ mod tests {
         let tree = UiTree {
             app: "Test".to_string(),
             pid: None,
+            window: None,
             elements: vec![LiveElement { info, handle: Some(AxElement::whole_system()), has_cursor: false }],
         };
 
