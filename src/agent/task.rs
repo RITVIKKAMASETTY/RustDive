@@ -181,7 +181,7 @@ pub(crate) async fn run_loop(
                 app: if let Action::OpenApp { name } = &action { name } else { &ui.app },
                 risk: risk(&action, &shot, &ui)
                     .or_else(|| world.user_moved_mouse().then(|| "You moved the mouse, so I paused".to_string()))
-                    .or_else(|| repeats.risk(&action)),
+                    .or_else(|| repeats.risk(&action, &description)),
             };
             match get_permission(world, &mut approval, &request, &report).await? {
                 Answer::Allow => {}
@@ -202,7 +202,7 @@ pub(crate) async fn run_loop(
         // Act
         match ready.and_then(|()| world.act(&action, &shot, &ui)) {
             Ok(()) => {
-                repeats.add(&action);
+                repeats.add(&description);
                 history.add(format!("{description}: performed"));
                 failures = 0;
                 before_action = Some(View { shot, ui });
