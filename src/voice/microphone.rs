@@ -9,38 +9,59 @@ use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use std::{
-    sync::mpsc::{self, Sender},
+    sync::mpsc::{self, Receiver, Sender},
     time::Duration,
 };
 
 const NO_SOUND_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Records from the default microphone until the speaker goes quiet.
-pub fn record_speech() -> Result<Recording> {
-    ensure_microphone()?;
+/// The default microphone, turned on. It turns off when this goes away.
+pub struct Microphone {
+    pub rate: u32,
+    channels: usize,
+    pieces: Receiver<Vec<f32>>,
+    _stream: Stream,
+}
 
-    let device = cpal::default_host()
-        .default_input_device()
-        .context("No microphone found")?;
-    let supported = device.default_input_config()?;
-    let format = supported.sample_format();
-    let config: StreamConfig = supported.into();
-    let (rate, channels) = (config.sample_rate, usize::from(config.channels));
+impl Microphone {
+    pub fn open() -> Result<Self> {
+        ensure_microphone()?;
 
-    // The microphone runs on its own thread and sends us each piece of sound.
-    let (sender, receiver) = mpsc::channel();
-    let stream = open_stream(&device, config, format, sender)?;
-    stream.play()?;
+        let device = cpal::default_host()
+            .default_input_device()
+            .context("No microphone found")?;
+        let supported = device.default_input_config()?;
+        let format = supported.sample_format();
+        let config: StreamConfig = supported.into();
+        let (rate, channels) = (config.sample_rate, usize::from(config.channels));
 
-    let mut listener = Listener::new(rate);
-    let mut recording = Recording { samples: Vec::new(), rate };
+        // The microphone runs on its own thread and sends us each piece of sound.
+        let (sender, pieces) = mpsc::channel();
+        let stream = open_stream(&device, config, format, sender)?;
+        stream.play()?;
 
-    loop {
-        let piece = receiver
+        Ok(Self { rate, channels, pieces, _stream: stream })
+    }
+
+    /// Waits for the next piece of sound.
+    pub fn next(&self) -> Result<Vec<f32>> {
+        let piece = self
+            .pieces
             .recv_timeout(NO_SOUND_TIMEOUT)
             .context("The microphone stopped sending sound")?;
-        let mono = mix_to_mono(&piece, channels);
 
+        Ok(mix_to_mono(&piece, self.channels))
+    }
+}
+
+/// Records from the default microphone until the speaker goes quiet.
+pub fn record_speech() -> Result<Recording> {
+    let microphone = Microphone::open()?;
+    let mut listener = Listener::new(microphone.rate);
+    let mut recording = Recording { samples: Vec::new(), rate: microphone.rate };
+
+    loop {
+        let mono = microphone.next()?;
         let state = listener.hear(&mono);
         recording.samples.extend(mono);
 
@@ -53,7 +74,6 @@ pub fn record_speech() -> Result<Recording> {
             State::HeardNothing => bail!("I didn't hear anything"),
         }
     }
-    // `stream` is dropped when this function ends, which turns the microphone off.
 }
 
 fn open_stream(
