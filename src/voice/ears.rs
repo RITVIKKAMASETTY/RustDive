@@ -1,45 +1,61 @@
 use super::{local::LocalReader, microphone::Microphone, recording::Recording, sentences::Sentences};
-use anyhow::Result;
+use anyhow::{Result, bail};
 use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    thread,
+    thread::{self, JoinHandle},
     time::Duration,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 /// Sound takes a moment to fade from the room after the speaker stops.
 const ECHO: Duration = Duration::from_millis(400);
+/// A working microphone always picks up a little noise, so this many seconds of nothing at all
+/// means that something is wrong.
+const MAX_DEAD_SILENCE: u32 = 5;
 
 /// Listens all the time on its own thread, and turns each sentence into text on this Mac.
 /// The microphone turns off when this goes away.
 pub struct Ears {
     sentences: UnboundedReceiver<Result<String>>,
     covered: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
 }
 
 impl Ears {
     pub fn open() -> Result<Self> {
         // Load first, so the microphone never turns on for nothing.
-        let mut reader = LocalReader::load()?;
+        let reader = LocalReader::load()?;
+
+        // The microphone can't move between threads, so it's opened on the new one.
+        Ok(Self::start(reader, || {
+            let microphone = Microphone::open()?;
+            Ok((microphone.rate, move || microphone.next()))
+        }))
+    }
+
+    /// `open` returns the sound's rate and a way to get the next piece.
+    fn start<N>(mut reader: LocalReader, open: impl FnOnce() -> Result<(u32, N)> + Send + 'static) -> Self
+    where
+        N: FnMut() -> Result<Vec<f32>>,
+    {
         let (send, sentences) = unbounded_channel();
         let covered = Arc::new(AtomicBool::new(false));
 
         let is_covered = covered.clone();
-        thread::spawn(move || {
-            // The microphone can't move between threads, so it's opened here.
-            let result = Microphone::open().and_then(|microphone| {
+        let thread = thread::spawn(move || {
+            let result = open().and_then(|(rate, next_piece)| {
                 let read = |sentence: &Recording| reader.read(sentence);
-                listen(microphone.rate, || microphone.next(), read, &is_covered, &send)
+                listen(rate, next_piece, read, &is_covered, &send)
             });
             if let Err(error) = result {
                 send.send(Err(error)).ok();
             }
         });
 
-        Ok(Self { sentences, covered })
+        Self { sentences, covered, thread: Some(thread) }
     }
 
     /// Waits for the next sentence. `None` means the microphone has stopped for good.
@@ -58,6 +74,16 @@ impl Ears {
     }
 }
 
+impl Drop for Ears {
+    /// Waits for the thread to put the speech model away. Whisper crashes if the program ends first.
+    fn drop(&mut self) {
+        self.sentences.close();
+        if let Some(thread) = self.thread.take() {
+            thread.join().ok();
+        }
+    }
+}
+
 /// Goes on until nobody wants to know any more, or the sound stops.
 fn listen(
     rate: u32,
@@ -67,9 +93,22 @@ fn listen(
     send: &UnboundedSender<Result<String>>,
 ) -> Result<()> {
     let mut sentences = Sentences::new(rate);
+    let mut heard_anything = false;
+    let mut silent_samples = 0;
 
     while !send.is_closed() {
         let piece = next_piece()?;
+
+        heard_anything = heard_anything || piece.iter().any(|sample| *sample != 0.0);
+        if !heard_anything {
+            silent_samples += piece.len();
+            if silent_samples > (rate * MAX_DEAD_SILENCE) as usize {
+                bail!(
+                    "The microphone sends no sound at all. Check the input in System Settings > Sound, \
+                     and that this app may use the microphone in Privacy & Security"
+                );
+            }
+        }
 
         if covered.load(Ordering::Relaxed) {
             sentences.forget();
@@ -119,6 +158,31 @@ mod tests {
 
         assert_eq!(play(&sound, false, |_| Ok("hello".to_string())), ["hello"]);
         assert!(play(&sound, true, |_| Ok("hello".to_string())).is_empty());
+    }
+
+    #[test]
+    fn notices_a_microphone_that_sends_nothing() {
+        let (send, _heard) = unbounded_channel();
+        let nothing = || Ok(vec![0.0; 500]);
+        let read = |_: &Recording| Ok(String::new());
+
+        let error = listen(1000, nothing, read, &AtomicBool::new(false), &send).unwrap_err();
+        assert!(error.to_string().contains("no sound at all"));
+    }
+
+    /// If the model is still loaded when the tests end, Whisper crashes the program.
+    /// Needs the speech model: cargo test -- --ignored puts_the_model_away
+    #[test]
+    #[ignore]
+    fn puts_the_model_away() {
+        let quiet_room = || {
+            thread::sleep(Duration::from_millis(10));
+            Ok(vec![0.001; 160])
+        };
+        let ears = Ears::start(LocalReader::load().unwrap(), move || Ok((16_000, quiet_room)));
+        thread::sleep(Duration::from_millis(200));
+
+        drop(ears);
     }
 
     /// Needs the speech model: cargo test -- --ignored --nocapture hears_only_what

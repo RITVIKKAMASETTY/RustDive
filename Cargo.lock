@@ -3814,6 +3814,7 @@ dependencies = [
  "half",
  "hound",
  "image",
+ "libc",
  "objc2",
  "objc2-application-services",
  "objc2-av-foundation",

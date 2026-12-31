@@ -26,7 +26,7 @@ use rustdive::{
         speak::speak as say,
     },
 };
-use std::{env, io, path::Path, process, thread, time::Duration};
+use std::{env, io, path::Path, thread, time::Duration};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -115,7 +115,7 @@ async fn listen(groq: &GroqClient, options: Options, log: &Log) -> Result<()> {
     loop {
         log.say("\nListening...");
         let task = tokio::select! {
-            task = next_task(&mut ears, || log.say("Yes?")) => task?,
+            task = next_task(&mut ears, |answer| log.say(answer)) => task?,
             _ = tokio::signal::ctrl_c() => None,
         };
         let Some(task) = task else { break };
@@ -274,7 +274,9 @@ async fn stop_on_ctrl_c(stop: StopButton) {
         stop.press();
     }
     if tokio::signal::ctrl_c().await.is_ok() {
-        process::exit(130);
+        // Ends at once, without the usual tidying up. Whisper crashes if that happens mid-sentence.
+        // SAFETY: a plain system call that never returns.
+        unsafe { libc::_exit(130) };
     }
 }
 

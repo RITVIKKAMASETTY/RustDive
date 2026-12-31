@@ -30,9 +30,9 @@ impl Listen for UnboundedReceiver<Result<String>> {
     }
 }
 
-/// Waits for a task. `None` means the user said goodbye. `answer` is called when they said only the
-/// wake word, to let them know it's their turn.
-pub async fn next_task(ears: &mut impl Listen, answer: impl Fn()) -> Result<Option<String>> {
+/// Waits for a task. `None` means the user said goodbye. `answer` is called with something to tell
+/// them. It never contains their words, because those may not have been meant for us.
+pub async fn next_task(ears: &mut impl Listen, answer: impl Fn(&str)) -> Result<Option<String>> {
     let mut called = false;
 
     loop {
@@ -60,11 +60,11 @@ pub async fn next_task(ears: &mut impl Listen, answer: impl Fn()) -> Result<Opti
             Heard::Goodbye => return Ok(None),
             Heard::JustTheName => {
                 called = true;
-                answer();
+                answer("Yes?");
             }
             // Nothing is running, so there's nothing to stop.
             Heard::Stop => called = false,
-            Heard::NotForUs => {}
+            Heard::NotForUs => answer("(I heard something, but it didn't start with \"Computer\")"),
         }
     }
 }
@@ -102,7 +102,7 @@ pub async fn while_listening<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
+    use std::cell::RefCell;
     use tokio::sync::mpsc::unbounded_channel;
 
     fn hear(sentences: &[&str]) -> UnboundedReceiver<Result<String>> {
@@ -124,18 +124,22 @@ mod tests {
             "Computer, open Calculator.",
         ]);
 
-        assert_eq!(next_task(&mut ears, || {}).await.unwrap().as_deref(), Some("open TextEdit"));
-        assert_eq!(next_task(&mut ears, || {}).await.unwrap(), None);
+        assert_eq!(next_task(&mut ears, |_| {}).await.unwrap().as_deref(), Some("open TextEdit"));
+        assert_eq!(next_task(&mut ears, |_| {}).await.unwrap(), None);
     }
 
     #[tokio::test]
     async fn the_name_can_come_first_on_its_own() {
-        let answered = Cell::new(0);
+        let answers = RefCell::new(Vec::new());
         let mut ears = hear(&["Open Mail.", "Computer?", "Open Notes."]);
 
-        let task = next_task(&mut ears, || answered.set(answered.get() + 1)).await.unwrap();
+        let task = next_task(&mut ears, |answer| answers.borrow_mut().push(answer.to_string())).await.unwrap();
 
-        assert_eq!((task.as_deref(), answered.get()), (Some("Open Notes"), 1));
+        assert_eq!(task.as_deref(), Some("Open Notes"));
+        let answers = answers.into_inner();
+        assert!(answers.len() == 2 && answers[1] == "Yes?");
+        // Never repeats what somebody else said.
+        assert!(!answers[0].contains("Mail"));
     }
 
     #[tokio::test]

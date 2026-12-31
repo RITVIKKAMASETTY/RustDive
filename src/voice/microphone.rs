@@ -5,7 +5,7 @@ use super::{
 };
 use anyhow::{Context, Result, bail};
 use cpal::{
-    Device, SampleFormat, Stream, StreamConfig,
+    Device, ErrorKind, SampleFormat, Stream, StreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use std::{
@@ -82,7 +82,12 @@ fn open_stream(
     format: SampleFormat,
     sender: Sender<Vec<f32>>,
 ) -> Result<Stream> {
-    let on_error = |error: cpal::Error| eprintln!("Microphone problem: {error}");
+    let on_error = |error: cpal::Error| {
+        // A busy Mac sometimes loses a tiny bit of sound. It carries on by itself.
+        if error.kind() != ErrorKind::Xrun {
+            eprintln!("Microphone problem: {error}");
+        }
+    };
 
     // Sending only fails once we've stopped listening, so that's safe to ignore.
     let stream = match format {
