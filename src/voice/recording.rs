@@ -20,6 +20,25 @@ impl Recording {
         self.samples.iter().all(|sample| sample.abs() < 0.00001)
     }
 
+    /// The same sound with a different number of samples per second. Each new sample is the average
+    /// of the old ones it covers, or a copy when there are too few.
+    pub fn at_rate(&self, rate: u32) -> Self {
+        let step = f64::from(self.rate) / f64::from(rate);
+        let count = (self.samples.len() as f64 / step) as usize;
+
+        let samples = (0..count)
+            .map(|index| {
+                let start = (index as f64 * step) as usize;
+                let end = (((index + 1) as f64 * step) as usize).clamp(start + 1, self.samples.len());
+                let covered = &self.samples[start..end];
+
+                covered.iter().sum::<f32>() / covered.len() as f32
+            })
+            .collect();
+
+        Self { samples, rate }
+    }
+
     /// Makes a WAV file in memory. Nothing is written to disk.
     pub fn to_wav(&self) -> Result<Vec<u8>> {
         let spec = WavSpec {
@@ -68,6 +87,20 @@ mod tests {
 
         let samples: Vec<i16> = reader.samples().map(Result::unwrap).collect();
         assert_eq!(samples, vec![0, 32767, -32767, 32767]);
+    }
+
+    #[test]
+    fn changes_the_rate_but_not_the_length() {
+        let fast = Recording { samples: vec![0.0, 0.2, 0.4, 1.0, 1.0, 1.0], rate: 48_000 };
+        let slow = fast.at_rate(16_000);
+
+        assert_eq!(slow.rate, 16_000);
+        assert_eq!(slow.samples.len(), 2);
+        assert!((slow.samples[0] - 0.2).abs() < 0.001 && slow.samples[1] == 1.0);
+        assert_eq!(slow.at_rate(32_000).samples.len(), 4);
+
+        let other = Recording { samples: vec![0.5; 44_100], rate: 44_100 }.at_rate(16_000);
+        assert_eq!(other.length(), Duration::from_secs(1));
     }
 
     #[test]
