@@ -14,7 +14,7 @@ use crate::{
     perception::tree::UiTree,
     safety::{
         approval::{Approval, Asking, Request},
-        confirm::{Answer, Question},
+        confirm::Answer,
         risk::risk,
         stop::StopButton,
         validate::validate,
@@ -178,6 +178,7 @@ pub(crate) async fn run_loop(
                 goal,
                 action: &description,
                 reason: &decision.reason,
+                app: if let Action::OpenApp { name } = &action { name } else { &ui.app },
                 risk: risk(&action, &shot, &ui),
             };
             match get_permission(world, &mut approval, &request, &report).await? {
@@ -240,9 +241,7 @@ async fn get_permission(
     }
     if answer == Answer::Allow {
         report(Event::Allowed);
-        if matches!(question, Question::Task(_)) {
-            approval.allow_task();
-        }
+        approval.allow(&question, request.app);
         // Let the pop-up disappear.
         world.pause(Duration::from_millis(300)).await;
     }

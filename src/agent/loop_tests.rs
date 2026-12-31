@@ -238,6 +238,16 @@ async fn allowing_something_risky_does_not_allow_the_task() {
 }
 
 #[tokio::test]
+async fn asks_before_opening_an_app_nobody_mentioned() {
+    let open = r#"{"type": "open_app", "name": "Mail"}"#;
+    let mut mac = PretendMac::new(|| Answer::Allow);
+
+    run(&Script::new(&[TYPE, open, open, DONE]), &mut mac).await.0.unwrap();
+
+    assert!(matches!(&mac.asked[..], [Question::Task(_), Question::Action(_)]));
+}
+
+#[tokio::test]
 async fn can_ask_about_every_step() {
     let brain = Script::new(&[TYPE, ENTER, DONE]);
     let mut mac = PretendMac::new(|| Answer::Allow);

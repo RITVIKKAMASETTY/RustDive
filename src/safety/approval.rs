@@ -1,6 +1,6 @@
 //! Remembers what the user has already agreed to during one task.
 
-use super::confirm::Question;
+use super::{confirm::Question, risk::words};
 use serde::{Deserialize, Serialize};
 
 /// The AI's explanation is cut to this, so it can't push the important part out of the pop-up.
@@ -23,6 +23,8 @@ pub struct Request<'a> {
     pub goal: &'a str,
     pub action: &'a str,
     pub reason: &'a str,
+    /// The app it happens in, or the one it opens.
+    pub app: &'a str,
     /// Why it needs its own permission, if it does.
     pub risk: Option<String>,
 }
@@ -30,11 +32,13 @@ pub struct Request<'a> {
 pub struct Approval {
     asking: Asking,
     task_allowed: bool,
+    /// Apps the user has already allowed something in.
+    apps: Vec<String>,
 }
 
 impl Approval {
     pub fn new(asking: Asking) -> Self {
-        Self { asking, task_allowed: false }
+        Self { asking, task_allowed: false, apps: Vec::new() }
     }
 
     /// What to ask the user before this action, or `None` if they've already agreed to it.
@@ -49,23 +53,50 @@ impl Approval {
             return Some(Question::Action(format!("{action}\n\nWhy: {}", shorten(request.reason, MAX_REASON))));
         }
         if self.task_allowed {
-            return None;
+            if self.knows(request.app, request.goal) {
+                return None;
+            }
+            return Some(Question::Action(format!(
+                "This uses {}, which your task didn't mention.\n\n{action}\n\nWhy: {}",
+                shorten(request.app, MAX_REASON),
+                shorten(request.reason, MAX_REASON),
+            )));
         }
 
         Some(Question::Task(format!(
             "Allow this whole task?\n\n{}\n\nFirst step: {action}\n\n\
-             I'll still ask before anything that looks risky, such as sending or deleting.",
+             I'll still ask before anything that looks risky, such as sending or deleting, \
+             and before using another app.",
             shorten(request.goal, MAX_ACTION),
         )))
     }
 
-    pub fn allow_task(&mut self) {
-        self.task_allowed = true;
+    /// Call this when the user allows what `question` asked.
+    pub fn allow(&mut self, question: &Question, app: &str) {
+        if matches!(question, Question::Task(_)) {
+            self.task_allowed = true;
+        }
+        self.apps.push(app.to_string());
+    }
+
+    fn knows(&self, app: &str, goal: &str) -> bool {
+        let goal: Vec<_> = words(goal).collect();
+        let named = words(app).count() > 0 && words(app).all(|word| goal.contains(&word));
+
+        named || self.apps.iter().any(|allowed| is_same_app(allowed, app))
     }
 
     pub fn ask_every_step(&mut self) {
         self.asking = Asking::EveryStep;
     }
+}
+
+/// An app can have a longer and a shorter name, such as "Google Chrome" and "Chrome".
+fn is_same_app(one: &str, other: &str) -> bool {
+    let (one, other): (Vec<_>, Vec<_>) = (words(one).collect(), words(other).collect());
+    let (short, long) = if one.len() < other.len() { (one, other) } else { (other, one) };
+
+    !short.is_empty() && short.iter().all(|word| long.contains(word))
 }
 
 /// Puts text on one line and limits its length.
@@ -87,6 +118,7 @@ mod tests {
             goal: "Say hello",
             action: "type \"hello\"",
             reason: "Because",
+            app: "TextEdit",
             risk: risk.map(str::to_string),
         }
     }
@@ -94,9 +126,10 @@ mod tests {
     #[test]
     fn asks_once_then_only_when_risky() {
         let mut approval = Approval::new(Asking::Once);
-        assert!(matches!(approval.question(&request(None)), Some(Question::Task(_))));
+        let question = approval.question(&request(None)).unwrap();
+        assert!(matches!(question, Question::Task(_)));
 
-        approval.allow_task();
+        approval.allow(&question, "TextEdit");
         assert_eq!(approval.question(&request(None)), None);
 
         let Some(Question::Action(text)) = approval.question(&request(Some("It says \"send\""))) else {
@@ -106,9 +139,28 @@ mod tests {
     }
 
     #[test]
+    fn asks_before_using_an_app_nobody_mentioned() {
+        let mut approval = Approval::new(Asking::Once);
+        approval.allow(&Question::Task(String::new()), "Chrome");
+        let asks = |approval: &Approval, app| {
+            let request = Request { goal: "Copy my notes to TextEdit", app, ..request(None) };
+            approval.question(&request).is_some()
+        };
+
+        for fine in ["Google Chrome", "Chrome", "TextEdit", "Notes"] {
+            assert!(!asks(&approval, fine), "{fine}");
+        }
+        assert!(asks(&approval, "Mail") && asks(&approval, ""));
+
+        // Allowing it once is enough.
+        approval.allow(&Question::Action(String::new()), "Mail");
+        assert!(!asks(&approval, "Mail"));
+    }
+
+    #[test]
     fn can_ask_about_every_step() {
         let mut approval = Approval::new(Asking::Once);
-        approval.allow_task();
+        approval.allow(&Question::Task(String::new()), "TextEdit");
         approval.ask_every_step();
 
         assert!(matches!(approval.question(&request(None)), Some(Question::Action(_))));

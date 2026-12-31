@@ -115,7 +115,8 @@ fn is_any(app: &str, names: &[&str]) -> bool {
     words(app).any(|word| names.contains(&word.as_str()))
 }
 
-fn words(text: &str) -> impl Iterator<Item = String> {
+/// The words in a text, in small letters and without punctuation.
+pub fn words(text: &str) -> impl Iterator<Item = String> {
     text.split(|letter: char| !letter.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(str::to_lowercase)
