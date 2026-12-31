@@ -18,7 +18,12 @@ use rustdive::{
     notify::notify,
     safety::stop::StopButton,
     setup::check_setup,
-    voice::{goal::listen_for_goal, speak::speak as say},
+    voice::{
+        assistant::{next_task, while_listening},
+        ears::Ears,
+        goal::listen_for_goal,
+        speak::speak as say,
+    },
 };
 use std::{env, io, path::Path, process, thread, time::Duration};
 
@@ -59,7 +64,11 @@ async fn use_ai(command: Command, log: &Log) -> Result<()> {
     let groq = GroqClient::from_env()?;
 
     match command {
-        Command::Run { goal, mode, speak } => run(&groq, &goal, mode, speak, log).await,
+        Command::Run { goal, mode, speak } => {
+            run(&groq, &goal, mode, speak, log, &stop_button()).await?;
+            Ok(())
+        }
+        Command::Listen { mode } => listen(&groq, mode, log).await,
         Command::Bench { task, mode } => bench(&groq, task.as_deref(), mode, log).await,
         Command::DryRun { goal, mode } => {
             log.say(format!("Dry run, goal: {goal}"));
@@ -69,7 +78,10 @@ async fn use_ai(command: Command, log: &Log) -> Result<()> {
             Ok(())
         }
         Command::Voice { mode, speak } => match listen_for_goal(&groq).await? {
-            Some(goal) => run(&groq, &goal, mode, speak, log).await,
+            Some(goal) => {
+                run(&groq, &goal, mode, speak, log, &stop_button()).await?;
+                Ok(())
+            }
             None => {
                 log.say("Stopped by you");
                 Ok(())
@@ -79,14 +91,71 @@ async fn use_ai(command: Command, log: &Log) -> Result<()> {
     }
 }
 
-async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool, log: &Log) -> Result<()> {
-    log.say(format!("Goal: {goal}"));
-    explain(mode, log);
-
+/// Makes a stop button that Ctrl+C presses.
+fn stop_button() -> StopButton {
     let stop = StopButton::default();
     tokio::spawn(stop_on_ctrl_c(stop.clone()));
 
-    let result = run_task(groq, goal, mode, &stop, |event| log.say(event)).await;
+    stop
+}
+
+/// Keeps listening and does one task after another. The user still approves every action.
+async fn listen(groq: &GroqClient, mode: Mode, log: &Log) -> Result<()> {
+    log.say("Loading the speech model...");
+    let mut ears = Ears::open()?;
+
+    explain(mode, log);
+    log.say("Your voice is turned into text on this Mac and never sent. Only your tasks are.");
+    log.say("\nSay \"Computer\" and then a task, such as: Computer, open TextEdit.");
+    log.say("Say \"Computer, stop\" to stop a task, or \"Computer, goodbye\" to finish.");
+
+    loop {
+        log.say("\nListening...");
+        let task = tokio::select! {
+            task = next_task(&mut ears, || log.say("Yes?")) => task?,
+            _ = tokio::signal::ctrl_c() => None,
+        };
+        let Some(task) = task else { break };
+
+        let stop = StopButton::default();
+        let ctrl_c = tokio::spawn(stop_on_ctrl_c(stop.clone()));
+        let work = run(groq, &task, mode, false, log, &stop);
+        let (result, goodbye) = while_listening(&mut ears, &stop, work).await;
+        // Each task counts its own presses, so an old one mustn't force the program to end.
+        ctrl_c.abort();
+        // One failed task is no reason to stop listening.
+        let words = result.unwrap_or_else(|error| {
+            if stop.is_pressed() {
+                return "Stopped".to_string();
+            }
+            log.say(format!("Error: {error:#}"));
+            format!("That didn't work. {error}")
+        });
+        if let Err(error) = ears.while_covered(|| say(&words)) {
+            log.say(format!("{error:#}"));
+        }
+        if goodbye {
+            break;
+        }
+    }
+    log.say("Goodbye");
+
+    Ok(())
+}
+
+/// Does one task and returns its result in words.
+async fn run(
+    groq: &GroqClient,
+    goal: &str,
+    mode: Mode,
+    speak: bool,
+    log: &Log,
+    stop: &StopButton,
+) -> Result<String> {
+    log.say(format!("Goal: {goal}"));
+    explain(mode, log);
+
+    let result = run_task(groq, goal, mode, stop, |event| log.say(event)).await;
 
     if let Ok(outcome) = &result {
         log.say(format!("\n{outcome}"));
@@ -107,7 +176,7 @@ async fn run(groq: &GroqClient, goal: &str, mode: Mode, speak: bool, log: &Log) 
         }
     }
 
-    result.map(|_| ())
+    result.map(|_| words)
 }
 
 /// Only an extra, so failing to show it changes nothing.
@@ -142,8 +211,7 @@ async fn bench(groq: &GroqClient, name: Option<&str>, mode: Mode, log: &Log) -> 
     explain(mode, log);
     log.say("Allow every sensible action. The time you take to answer isn't counted.");
 
-    let stop = StopButton::default();
-    tokio::spawn(stop_on_ctrl_c(stop.clone()));
+    let stop = stop_button();
 
     for task in tasks {
         let task = task.with_code(new_code());

@@ -3,7 +3,8 @@ use anyhow::{Result, bail};
 
 pub const HELP: &str = "Usage:
   cargo run -- \"Open TextEdit\"      do a task
-  cargo run -- --voice              say a task out loud
+  cargo run -- --listen             keep listening: say \"Computer, open TextEdit\"
+  cargo run -- --voice              say one task out loud
   cargo run -- --check              check that everything is set up
   cargo run -- --bench              measure the agent on every benchmark task
   cargo run -- --bench open-app     measure it on one task
@@ -24,6 +25,7 @@ pub enum Command {
     Check,
     Run { goal: String, mode: Mode, speak: bool },
     Voice { mode: Mode, speak: bool },
+    Listen { mode: Mode },
     DryRun { goal: String, mode: Mode },
     Bench { task: Option<String>, mode: Mode },
     Report,
@@ -34,6 +36,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
     let mut mode = Mode::Vision;
     let mut look = false;
     let mut voice = false;
+    let mut listen = false;
     let mut bench = false;
     let mut dry_run = false;
     let mut report = false;
@@ -49,6 +52,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
             "--bench" => bench = true,
             "--dry-run" => dry_run = true,
             "--report" => report = true,
+            "--listen" => listen = true,
             "--voice" => voice = true,
             "--speak" => speak = true,
             "--text-only" => mode = Mode::TextOnly,
@@ -69,8 +73,14 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
 
     let goal = goal.join(" ").trim().to_string();
     // Never let a dry run turn into a real one because of another option.
-    if dry_run && (bench || voice || speak) {
+    if dry_run && (listen || bench || voice || speak) {
         bail!("--dry-run only works with a typed task");
+    }
+    if listen {
+        if bench || voice || !goal.is_empty() {
+            bail!("--listen is used on its own. Say the task instead");
+        }
+        return Ok(Command::Listen { mode });
     }
     if bench {
         if voice || speak {
@@ -156,6 +166,16 @@ mod tests {
             Command::Bench { task: Some("open-app".to_string()), mode: Mode::TextOnly }
         );
         assert!(read(&["--bench", "--voice"]).is_err());
+    }
+
+    #[test]
+    fn reads_listen() {
+        let listen = |mode| Command::Listen { mode };
+
+        assert_eq!(read(&["--listen"]).unwrap(), listen(Mode::Vision));
+        assert_eq!(read(&["--listen", "--text-only"]).unwrap(), listen(Mode::TextOnly));
+        assert!(read(&["--listen", "Open Mail"]).is_err());
+        assert!(read(&["--listen", "--dry-run"]).is_err());
     }
 
     #[test]

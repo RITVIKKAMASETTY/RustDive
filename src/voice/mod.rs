@@ -1,3 +1,4 @@
+pub mod assistant;
 pub mod ears;
 pub mod goal;
 pub mod listener;
