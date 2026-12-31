@@ -36,15 +36,15 @@ pub fn run_action(
         }
         Action::OpenApp { name } => app::open_app(name),
         Action::Click { x, y } => {
-            let (x, y) = shot.grid_to_mouse(*x, *y)?;
+            let (x, y) = find_position(shot, *x, *y)?;
             mouse::click(enigo, x, y)
         }
         Action::DoubleClick { x, y } => {
-            let (x, y) = shot.grid_to_mouse(*x, *y)?;
+            let (x, y) = find_position(shot, *x, *y)?;
             mouse::double_click(enigo, x, y)
         }
         Action::RightClick { x, y } => {
-            let (x, y) = shot.grid_to_mouse(*x, *y)?;
+            let (x, y) = find_position(shot, *x, *y)?;
             mouse::right_click(enigo, x, y)
         }
         Action::TypeText { text } => keyboard::type_text(enigo, text),
@@ -69,7 +69,23 @@ pub fn run_action(
     }
 }
 
-/// OCR text can't be looked up again, so make sure that part of the screen still looks the same.
+/// Turns a position from the AI into one for the mouse, if the same thing is still there.
+fn find_position(shot: &Screenshot, x: u32, y: u32) -> Result<(i32, i32)> {
+    let point = shot.grid_to_mouse(x, y)?;
+    check_area_unchanged(shot, area_around(point))?;
+
+    Ok(point)
+}
+
+/// About the size of a button.
+fn area_around((x, y): (i32, i32)) -> Frame {
+    const SIZE: f64 = 40.0;
+    let start = |middle: i32| (f64::from(middle) - SIZE / 2.0).max(0.0);
+
+    Frame { x: start(x), y: start(y), width: SIZE, height: SIZE }
+}
+
+/// Positions and OCR text can't be looked up again, so make sure that part of the screen still looks the same.
 fn check_area_unchanged(shot: &Screenshot, area: Frame) -> Result<()> {
     let now = capture_screen()?.shrink(shot.image.width());
 
@@ -90,5 +106,20 @@ fn to_enigo_key(key: KeyName) -> Key {
         KeyName::Down => Key::DownArrow,
         KeyName::Left => Key::LeftArrow,
         KeyName::Right => Key::RightArrow,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_the_area_around_a_position() {
+        let middle = area_around((500, 300));
+        assert!(middle.contains((500, 300)) && middle.centre() == (500, 300));
+
+        // Never outside the screen, even in a corner.
+        let corner = area_around((3, 3));
+        assert!(corner.x == 0.0 && corner.y == 0.0 && corner.contains((3, 3)));
     }
 }
