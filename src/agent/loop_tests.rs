@@ -78,6 +78,8 @@ pub(crate) struct PretendMac {
     /// The numbers of the looks that fail, counting from 1.
     bad_looks: std::ops::Range<u32>,
     looks: u32,
+    /// The user moves the mouse after every action.
+    moves_mouse: bool,
     /// The app in front.
     app: &'static str,
     asked: Vec<Question>,
@@ -94,6 +96,7 @@ impl PretendMac {
             switched: false,
             bad_looks: 0..0,
             looks: 0,
+            moves_mouse: false,
             app: "TextEdit",
             asked: Vec::new(),
             done: Vec::new(),
@@ -132,6 +135,10 @@ impl World for PretendMac {
         self.done.push(action.clone());
 
         Ok(())
+    }
+
+    fn user_moved_mouse(&self) -> bool {
+        self.moves_mouse && !self.done.is_empty()
     }
 
     fn check_stop(&self) -> Result<()> {
@@ -245,6 +252,25 @@ async fn asks_before_opening_an_app_nobody_mentioned() {
     run(&Script::new(&[TYPE, open, open, DONE]), &mut mac).await.0.unwrap();
 
     assert!(matches!(&mac.asked[..], [Question::Task(_), Question::Action(_)]));
+}
+
+#[tokio::test]
+async fn pauses_when_the_user_moves_the_mouse() {
+    let mut mac = PretendMac::new(|| Answer::Allow);
+    mac.moves_mouse = true;
+
+    run(&Script::new(&[TYPE, ENTER, DONE]), &mut mac).await.0.unwrap();
+
+    assert!(matches!(&mac.asked[1..], [Question::Action(text)] if text.contains("You moved the mouse")));
+}
+
+#[tokio::test]
+async fn asks_when_it_seems_stuck() {
+    let mut mac = PretendMac::new(|| Answer::Allow);
+
+    run(&Script::new(&[TYPE, TYPE, TYPE, DONE]), &mut mac).await.0.unwrap();
+
+    assert!(matches!(&mac.asked[1..], [Question::Action(text)] if text.contains("2 times in a row")));
 }
 
 #[tokio::test]

@@ -3,6 +3,7 @@ pub mod decide;
 mod effect;
 pub mod event;
 pub mod observe;
+mod repeats;
 pub mod task;
 pub mod timing;
 pub(crate) mod world;

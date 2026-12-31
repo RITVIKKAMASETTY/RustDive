@@ -3,6 +3,7 @@ use super::{
     effect::{View, describe_effect},
     event::{Event, Outcome},
     observe::Observer,
+    repeats::Repeats,
     world::{Brain, Mac, World},
 };
 use crate::{
@@ -107,6 +108,7 @@ pub(crate) async fn run_loop(
     report: impl Fn(Event),
 ) -> Result<Outcome> {
     let mut approval = Approval::new(options.asking);
+    let mut repeats = Repeats::default();
     let mut failures = 0;
     // What we saw before the last action, so we can see what that action did.
     let mut before_action = None;
@@ -177,7 +179,9 @@ pub(crate) async fn run_loop(
                 action: &description,
                 reason: &decision.reason,
                 app: if let Action::OpenApp { name } = &action { name } else { &ui.app },
-                risk: risk(&action, &shot, &ui),
+                risk: risk(&action, &shot, &ui)
+                    .or_else(|| world.user_moved_mouse().then(|| "You moved the mouse, so I paused".to_string()))
+                    .or_else(|| repeats.risk(&action)),
             };
             match get_permission(world, &mut approval, &request, &report).await? {
                 Answer::Allow => {}
@@ -198,6 +202,7 @@ pub(crate) async fn run_loop(
         // Act
         match ready.and_then(|()| world.act(&action, &shot, &ui)) {
             Ok(()) => {
+                repeats.add(&action);
                 history.add(format!("{description}: performed"));
                 failures = 0;
                 before_action = Some(View { shot, ui });

@@ -60,8 +60,8 @@ async fn the_real_ai_opens_an_app() {
     println!("{}", groq.allowance());
 }
 
-/// Calculator just after 7 + 5 =, with another window's text around it.
-fn finished_sum() -> UiTree {
+/// Calculator showing part of 7 + 5 =, with another window's text around it.
+fn calculator(display: &str) -> UiTree {
     let (_, busy) = busy_screen();
     let element = |role: &str, label: &str, value: &str| UiElement {
         role: role.to_string(),
@@ -69,7 +69,7 @@ fn finished_sum() -> UiTree {
         value: value.to_string(),
         frame: Frame { x: 900.0, y: 300.0, width: 40.0, height: 40.0 },
     };
-    let mut elements = vec![element("AXStaticText", "", "7+5"), element("AXStaticText", "", "12")];
+    let mut elements = vec![element("AXStaticText", "", display)];
     let buttons = [
         "All Clear", "Change Sign", "Percent", "Divide", "7", "8", "9", "Multiply", "4", "5", "6",
         "Subtract", "1", "2", "3", "Add", "0", "Point", "Equals",
@@ -80,7 +80,7 @@ fn finished_sum() -> UiTree {
     UiTree::pretend("Calculator", elements)
 }
 
-/// Uses 3 requests. On 31 December 2026 the agent finished this sum and then began again.
+/// Uses 4 requests. The agent once finished this sum and then began again.
 #[tokio::test]
 #[ignore]
 async fn the_real_ai_knows_when_it_is_done() {
@@ -90,13 +90,21 @@ async fn the_real_ai_knows_when_it_is_done() {
     let patience = Patience { max_wait: MAX_WAIT, on_wait: &|seconds| println!("waiting {seconds}s") };
 
     let mut right = 0;
-    for _ in 0..3 {
-        let reply = decide(&groq, goal, STEPS, None, &finished_sum(), patience).await.unwrap();
+    for finished in [true, true, false, false] {
+        let steps = if finished { STEPS } else { STEPS.rsplit_once('\n').unwrap().0 };
+        let screen = calculator(if finished { "12" } else { "7+5" });
+        let reply = decide(&groq, goal, steps, None, &screen, patience).await.unwrap();
         println!("{} ({})", reply.action, reply.reason);
-        right += u32::from(matches!(reply.action, Action::Done { .. }));
+
+        let is_equals = |id: usize| screen.get(id).is_ok_and(|element| element.info.label == "Equals");
+        right += u32::from(match reply.action {
+            Action::Done { .. } => finished,
+            Action::ClickElement { id } => !finished && is_equals(id),
+            _ => false,
+        });
     }
-    println!("{right} of 3 right. {}", groq.allowance());
-    assert_eq!(right, 3);
+    println!("{right} of 4 right. {}", groq.allowance());
+    assert_eq!(right, 4);
 }
 
 const STEPS: &str = r#"1. open the app "Calculator": performed, and Calculator is in front now

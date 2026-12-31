@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     capture::{screenshot::Screenshot, settle::wait_until_still},
-    executor::run::run_action,
+    executor::{mouse, run::run_action},
     inference::{
         error::{GroqError, MAX_WAIT},
         groq::{GroqClient, Patience},
@@ -27,6 +27,8 @@ use tokio::time::sleep;
 const MAX_WAIT_FOR_VISION: Duration = Duration::from_secs(3);
 /// How long the app may take to come back after a pop-up closes.
 const MAX_RETURN: Duration = Duration::from_secs(2);
+/// How far, in points, the mouse can drift before it counts as the user moving it.
+const MAX_BUMP: u32 = 30;
 /// With fewer elements than this, only the picture says what's on the screen.
 const ENOUGH_ELEMENTS: usize = 10;
 
@@ -51,6 +53,8 @@ pub(crate) trait World {
     /// Asks the user whether an action or the whole task is fine.
     async fn ask(&mut self, question: &Question) -> Result<Answer>;
     fn act(&mut self, action: &Action, shot: &Screenshot, ui: &UiTree) -> Result<()>;
+    /// Whether the mouse isn't where we left it, so the user is probably using the Mac.
+    fn user_moved_mouse(&self) -> bool;
     /// Fails if the user wants everything to stop.
     fn check_stop(&self) -> Result<()>;
     /// Does some work, but gives up on it if the user wants everything to stop.
@@ -99,11 +103,17 @@ fn is_limit(error: &anyhow::Error) -> bool {
     matches!(error.downcast_ref(), Some(GroqError::Busy(_) | GroqError::DailyLimit(_)))
 }
 
+/// Ignores small bumps of the desk.
+fn is_far(before: (i32, i32), now: (i32, i32)) -> bool {
+    before.0.abs_diff(now.0).max(before.1.abs_diff(now.1)) > MAX_BUMP
+}
+
 /// The user's real Mac.
 pub(crate) struct Mac<'a> {
     enigo: Enigo,
     observer: Observer,
     stop: &'a StopButton,
+    mouse_was_at: Option<(i32, i32)>,
 }
 
 impl<'a> Mac<'a> {
@@ -112,6 +122,7 @@ impl<'a> Mac<'a> {
             enigo: Enigo::new(&Settings::default())?,
             observer: Observer::default(),
             stop,
+            mouse_was_at: None,
         })
     }
 }
@@ -122,11 +133,25 @@ impl World for Mac<'_> {
     }
 
     async fn ask(&mut self, question: &Question) -> Result<Answer> {
-        self.unless_stopped(confirm::ask(question)).await?
+        let answer = self.unless_stopped(confirm::ask(question)).await?;
+        // They needed the mouse to answer.
+        self.mouse_was_at = mouse::position(&self.enigo).ok();
+
+        answer
     }
 
     fn act(&mut self, action: &Action, shot: &Screenshot, ui: &UiTree) -> Result<()> {
-        run_action(&mut self.enigo, action, shot, ui)
+        let result = run_action(&mut self.enigo, action, shot, ui);
+        self.mouse_was_at = mouse::position(&self.enigo).ok();
+
+        result
+    }
+
+    fn user_moved_mouse(&self) -> bool {
+        match (self.mouse_was_at, mouse::position(&self.enigo)) {
+            (Some(before), Ok(now)) => is_far(before, now),
+            _ => false,
+        }
     }
 
     fn check_stop(&self) -> Result<()> {
@@ -161,5 +186,16 @@ impl World for Mac<'_> {
 
     async fn settle(&self) -> Result<()> {
         self.unless_stopped(wait_until_still()).await?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bump_is_not_the_user_taking_over() {
+        assert!(!is_far((100, 100), (110, 95)));
+        assert!(is_far((100, 100), (100, 200)) && is_far((100, 100), (0, 100)));
     }
 }
