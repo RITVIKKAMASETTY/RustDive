@@ -42,6 +42,19 @@ This downloads about 660 MB: a
 [Core ML version](https://huggingface.co/1of2/omniparser-v2-coreml) of Microsoft's OmniParser v2
 (MIT licence). It needs macOS 15 or later on Apple Silicon.
 
+### Listening all the time (optional)
+
+```bash
+./scripts/download-speech-model.sh
+cargo run --release -- --listen
+```
+
+The download is a 190 MB English [Whisper](https://huggingface.co/ggerganov/whisper.cpp) model (MIT
+licence). Building it needs CMake (`brew install cmake`).
+
+Say "Computer, open TextEdit". Say "Computer, stop" to stop a task, or "Computer, goodbye" to finish.
+You still approve each action in a pop-up.
+
 ## Desktop app
 
 ```bash
@@ -105,7 +118,10 @@ or press Stop in the desktop app. It also stops after 15 steps or 3 failures in 
 - Common API key formats and card numbers are hidden in the text. **Screenshots are not censored.**
 - The last run's steps are saved on your Mac in `logs/last-run.txt`, including any text it typed.
 - Password fields marked as secure are never read.
-- Recordings are sent to Groq to be turned into text, and are never saved to disk.
+- With the speech model, recordings are turned into text on your Mac and never sent. Without it, they
+  are sent to Groq. They are never saved to disk.
+- While `--listen` runs, the microphone stays on. Speech that doesn't start with "Computer" is
+  thrown away and not logged. Once a task starts, the usual text and screenshots go to Groq.
 
 ## Tests
 

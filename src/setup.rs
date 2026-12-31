@@ -3,7 +3,10 @@
 use crate::{
     inference::groq::GroqClient, perception::icons::finder::IconFinder,
     safety::permissions::check_permissions,
-    voice::permission::{Microphone, check_microphone},
+    voice::{
+        local::LocalReader,
+        permission::{Microphone, check_microphone},
+    },
 };
 use std::fmt;
 
@@ -70,6 +73,11 @@ pub async fn check_setup() -> Vec<Check> {
                   Microphone, then reopen it"
                 .to_string(),
         }),
+    ));
+    checks.push(Check::new(
+        "Speech model",
+        LocalReader::is_available(),
+        State::Optional("run scripts/download-speech-model.sh to use --listen".to_string()),
     ));
     checks.push(Check::new(
         "Icon models",

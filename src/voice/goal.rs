@@ -1,4 +1,4 @@
-use super::microphone::record_speech;
+use super::{local::LocalReader, microphone::record_speech, recording::Recording};
 use crate::{
     inference::groq::GroqClient,
     safety::confirm::{Answer, ask_user},
@@ -8,7 +8,7 @@ use anyhow::{Result, bail};
 /// Listens once and returns what was said, without checking it.
 pub async fn listen_once(groq: &GroqClient) -> Result<String> {
     let recording = record_speech()?;
-    let text = groq.transcribe(recording.to_wav()?).await?;
+    let text = to_text(groq, &recording).await?;
 
     if !has_words(&text) {
         bail!("I couldn't make out any words");
@@ -19,14 +19,18 @@ pub async fn listen_once(groq: &GroqClient) -> Result<String> {
 
 /// Listens for a goal and checks it was heard correctly. `None` means the user chose to stop.
 pub async fn listen_for_goal(groq: &GroqClient) -> Result<Option<String>> {
-    println!("Your recording is sent to Groq to be turned into text.");
+    if LocalReader::is_available() {
+        println!("Your recording is turned into text on this Mac and never sent.");
+    } else {
+        println!("Your recording is sent to Groq to be turned into text.");
+    }
 
     loop {
         println!("Listening... say what you want done, then pause.");
         let recording = record_speech()?;
 
         println!("Heard {:.1}s, reading it...", recording.length().as_secs_f64());
-        let text = groq.transcribe(recording.to_wav()?).await?;
+        let text = to_text(groq, &recording).await?;
 
         if !has_words(&text) {
             println!("I couldn't make out any words.");
@@ -40,6 +44,15 @@ pub async fn listen_for_goal(groq: &GroqClient) -> Result<Option<String>> {
             Answer::Skip => continue,
             Answer::Stop => return Ok(None),
         }
+    }
+}
+
+/// Uses the model on this Mac if it's there. Groq only allows 100 recordings a day.
+async fn to_text(groq: &GroqClient, recording: &Recording) -> Result<String> {
+    if LocalReader::is_available() {
+        LocalReader::load()?.read(recording)
+    } else {
+        groq.transcribe(recording.to_wav()?).await
     }
 }
 
