@@ -1,14 +1,12 @@
 use super::{
     action::Action,
+    effect::{View, describe_effect},
     event::{Event, Outcome},
     observe::Observer,
     world::{Brain, Mac, World},
 };
 use crate::{
-    capture::{
-        diff::{Change, compare},
-        screenshot::Screenshot,
-    },
+    capture::screenshot::Screenshot,
     inference::{error::GroqError, groq::GroqClient},
     memory::history::History,
     perception::tree::UiTree,
@@ -110,7 +108,7 @@ pub(crate) async fn run_loop(
 ) -> Result<Outcome> {
     let mut approval = Approval::new(options.asking);
     let mut failures = 0;
-    // The screen as it was before the last action, so we can see what that action did.
+    // What we saw before the last action, so we can see what that action did.
     let mut before_action = None;
 
     for step in 1..=MAX_STEPS {
@@ -132,9 +130,9 @@ pub(crate) async fn run_loop(
             }
         };
         if let Some(before) = before_action.take() {
-            let effect = describe_change(compare(&before, &shot.image));
-            report(Event::Effect(effect.to_string()));
-            history.add(format!("Effect of that action: {effect}"));
+            let effect = describe_effect(&before, &shot, &ui);
+            history.add_to_last(&format!(", and {effect}"));
+            report(Event::Effect(effect));
         }
 
         // Decide
@@ -202,7 +200,7 @@ pub(crate) async fn run_loop(
             Ok(()) => {
                 history.add(format!("{description}: performed"));
                 failures = 0;
-                before_action = Some(shot.image);
+                before_action = Some(View { shot, ui });
             }
             Err(error) => {
                 report(Event::Failed(format!("{error:#}")));
@@ -254,14 +252,6 @@ pub(crate) fn is_final(error: &Error) -> bool {
     error.downcast_ref::<GroqError>().is_some_and(GroqError::is_final)
 }
 
-fn describe_change(change: Change) -> &'static str {
-    match change {
-        Change::None => "the screen did not change, so it may not have worked",
-        Change::Small => "only a very small part of the screen changed",
-        Change::Large => "the screen changed",
-    }
-}
-
 fn check(action: &Action, ui: &UiTree, mode: Mode) -> Result<()> {
     validate(action)?;
 
@@ -286,7 +276,7 @@ fn describe(action: &Action, ui: &UiTree) -> String {
     if let Action::ClickElement { id } = action
         && let Ok(element) = ui.get(*id)
     {
-        return format!("click {}", element.info.to_line(*id));
+        return format!("click {}", element.info.describe());
     }
 
     action.to_string()

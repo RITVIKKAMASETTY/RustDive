@@ -211,7 +211,7 @@ async fn does_the_actions_in_order_and_finishes() {
 
     // The AI must be told what it did and what that changed.
     let last = brain.seen.borrow().last().unwrap().clone();
-    assert!(last.contains("performed") && last.contains("the screen changed"), "{last}");
+    assert!(last.contains("performed") && last.contains("the window changed"), "{last}");
 }
 
 #[tokio::test]

@@ -36,8 +36,13 @@ pub struct UiElement {
 impl UiElement {
     /// A short line for the AI, such as: [3] Button "Save". Secrets are hidden.
     pub fn to_line(&self, id: usize) -> String {
+        format!("[{id}] {}", self.describe())
+    }
+
+    /// The same without the number, which is only true for one step.
+    pub fn describe(&self) -> String {
         let role = self.role.strip_prefix("AX").unwrap_or(&self.role);
-        let mut line = format!("[{id}] {role} {:?}", redact(&self.label));
+        let mut line = format!("{role} {:?}", redact(&self.label));
 
         if !self.value.is_empty() && self.value != self.label {
             line.push_str(&format!(" value={:?}", redact(&self.value)));

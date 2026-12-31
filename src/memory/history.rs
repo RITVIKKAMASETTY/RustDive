@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 
-const MAX_ENTRIES: usize = 10;
+/// Enough for a whole task. Forgetting its first steps made the AI do them again.
+const MAX_ENTRIES: usize = 15;
 const MAX_TASKS: usize = 3;
 
 /// Remembers the most recent steps, so the AI knows what it has already tried.
@@ -26,6 +27,13 @@ impl History {
 
         if self.entries.len() > MAX_ENTRIES {
             self.entries.pop_front();
+        }
+    }
+
+    /// Adds something to the latest step, such as what it did.
+    pub fn add_to_last(&mut self, text: &str) {
+        if let Some(last) = self.entries.back_mut() {
+            last.push_str(text);
         }
     }
 
@@ -66,20 +74,21 @@ mod tests {
         assert_eq!(history.to_prompt(), "Nothing yet.");
 
         history.add("click: done");
-        history.add("type: skipped");
+        history.add("type: ");
+        history.add_to_last("skipped");
         assert_eq!(history.to_prompt(), "1. click: done\n2. type: skipped");
     }
 
     #[test]
     fn forgets_the_oldest_steps_but_keeps_counting() {
         let mut history = History::default();
-        for number in 1..=12 {
+        for number in 1..=17 {
             history.add(format!("step {number}"));
         }
 
         let prompt = history.to_prompt();
-        assert_eq!(prompt.lines().count(), 10);
+        assert_eq!(prompt.lines().count(), 15);
         assert!(prompt.starts_with("3. step 3"));
-        assert!(prompt.ends_with("12. step 12"));
+        assert!(prompt.ends_with("17. step 17"));
     }
 }

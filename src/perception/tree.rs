@@ -237,7 +237,13 @@ pub fn is_text_box(role: &str) -> bool {
     matches!(role, "AXTextField" | "AXTextArea" | "AXSearchField" | "AXComboBox")
 }
 
+fn is_invisible(letter: char) -> bool {
+    matches!(letter, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+}
+
 fn shorten(text: &str) -> String {
+    // Calculator puts invisible marks around its numbers, and pages can use them to hide words.
+    let text: String = text.chars().filter(|letter| !is_invisible(*letter)).collect();
     let text = text.trim();
     if text.chars().count() <= MAX_VALUE_LENGTH {
         return text.to_string();
@@ -253,6 +259,8 @@ mod tests {
     #[test]
     fn shortens_long_text_safely() {
         assert_eq!(shorten("  Save  "), "Save");
+        assert_eq!(shorten("\u{200e}12"), "12");
+        assert_eq!(shorten("Se\u{200b}nd"), "Send");
         assert_eq!(shorten(&"é".repeat(100)).chars().count(), 81);
     }
 

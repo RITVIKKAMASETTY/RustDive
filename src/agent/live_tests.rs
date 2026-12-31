@@ -59,3 +59,48 @@ async fn the_real_ai_opens_an_app() {
 
     println!("{}", groq.allowance());
 }
+
+/// Calculator just after 7 + 5 =, with another window's text around it.
+fn finished_sum() -> UiTree {
+    let (_, busy) = busy_screen();
+    let element = |role: &str, label: &str, value: &str| UiElement {
+        role: role.to_string(),
+        label: label.to_string(),
+        value: value.to_string(),
+        frame: Frame { x: 900.0, y: 300.0, width: 40.0, height: 40.0 },
+    };
+    let mut elements = vec![element("AXStaticText", "", "7+5"), element("AXStaticText", "", "12")];
+    let buttons = [
+        "All Clear", "Change Sign", "Percent", "Divide", "7", "8", "9", "Multiply", "4", "5", "6",
+        "Subtract", "1", "2", "3", "Add", "0", "Point", "Equals",
+    ];
+    elements.extend(buttons.map(|label| element("AXButton", label, "")));
+    elements.extend(busy.known().into_iter().cloned());
+
+    UiTree::pretend("Calculator", elements)
+}
+
+/// Uses 3 requests. On 31 December 2026 the agent finished this sum and then began again.
+#[tokio::test]
+#[ignore]
+async fn the_real_ai_knows_when_it_is_done() {
+    dotenvy::dotenv().ok();
+    let groq = GroqClient::from_env().unwrap();
+    let goal = "Open Calculator, then use the mouse to click 7, plus, 5 and equals";
+    let patience = Patience { max_wait: MAX_WAIT, on_wait: &|seconds| println!("waiting {seconds}s") };
+
+    let mut right = 0;
+    for _ in 0..3 {
+        let reply = decide(&groq, goal, STEPS, None, &finished_sum(), patience).await.unwrap();
+        println!("{} ({})", reply.action, reply.reason);
+        right += u32::from(matches!(reply.action, Action::Done { .. }));
+    }
+    println!("{right} of 3 right. {}", groq.allowance());
+    assert_eq!(right, 3);
+}
+
+const STEPS: &str = r#"1. open the app "Calculator": performed, and Calculator is in front now
+2. click Button "7": performed, and the window now shows "7"
+3. click Button "Add": performed, and the window now shows "7+"
+4. click Button "5": performed, and the window now shows "7+5"
+5. click Button "Equals": performed, and the window now shows "12""#;
