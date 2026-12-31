@@ -89,8 +89,8 @@ pub(super) async fn suggest_from(
 
     let verdict = match check(&decision.action, ui, seen_as) {
         Ok(()) => match risk(&decision.action, shot, ui) {
-            Some(why) => format!("Next:   it would ask you about this action. {why}. Nothing was done."),
-            None => "Next:   once you allow the task, it would do this. Nothing was done.".to_string(),
+            Some(why) => format!("Next:   it would do this, though it looks risky. {why}. Nothing was done."),
+            None => "Next:   it would do this. Nothing was done.".to_string(),
         },
         Err(error) => format!("Next:   it would be rejected, because {error}. Nothing was done."),
     };

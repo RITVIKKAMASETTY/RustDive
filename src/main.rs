@@ -78,7 +78,7 @@ async fn use_ai(command: Command, log: &Log) -> Result<()> {
             log.say(suggest(&groq, &goal, mode, |event| log.say(event)).await?);
             Ok(())
         }
-        Command::Voice { options, speak } => match listen_for_goal(&groq).await? {
+        Command::Voice { options, speak } => match listen_for_goal(&groq, options.asking).await? {
             Some(goal) => {
                 run(&groq, &goal, options, History::default(), speak, log, &stop_button()).await?;
                 Ok(())
@@ -100,7 +100,7 @@ fn stop_button() -> StopButton {
     stop
 }
 
-/// Keeps listening and does one task after another. The user approves each task and anything risky.
+/// Keeps listening and does one task after another.
 async fn listen(groq: &GroqClient, options: Options, log: &Log) -> Result<()> {
     log.say("Loading the speech model...");
     let mut ears = Ears::open()?;
@@ -195,10 +195,11 @@ fn show_notification(text: &str, log: &Log) {
 fn explain(options: Options, log: &Log) {
     explain_sending(options.mode, log);
     log.say(match options.asking {
+        Asking::Never => "I won't ask before doing anything, even if it's risky. Add --ask to change that.",
         Asking::Once => "You allow the task once. I'll ask again before anything that looks risky.",
         Asking::EveryStep => "I'll ask you before every action.",
     });
-    log.say("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
+    log.say("To stop: push the mouse into the top-left corner, or press Ctrl+C here.");
 }
 
 fn explain_sending(mode: Mode, log: &Log) {
@@ -212,13 +213,12 @@ fn explain_sending(mode: Mode, log: &Log) {
     }
 }
 
-/// Runs benchmark tasks one after another. The user approves each task and anything risky.
+/// Runs benchmark tasks one after another.
 async fn bench(groq: &GroqClient, name: Option<&str>, options: Options, log: &Log) -> Result<()> {
     let tasks = load_tasks(name)?;
     let results = Path::new(RESULTS_FILE);
 
     explain(options, log);
-    log.say("Allow the task and every sensible action. The time you take to answer isn't counted.");
 
     let stop = stop_button();
 

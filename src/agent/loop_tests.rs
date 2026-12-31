@@ -193,7 +193,7 @@ async fn a_suggestion_says_what_would_happen() {
     let brain = Script::new(&[TYPE, r#"{"type": "click_element", "id": 9}"#]);
 
     let good = suggest_from(&brain, &shot, &ui, "Say hello", Mode::Vision, &|_| {}).await.unwrap();
-    assert!(good.contains("type \"hello\"") && good.contains("once you allow the task"), "{good}");
+    assert!(good.contains("type \"hello\"") && good.contains("it would do this"), "{good}");
 
     let bad = suggest_from(&brain, &shot, &ui, "Say hello", Mode::Vision, &|_| {}).await.unwrap();
     assert!(bad.contains("rejected"), "{bad}");
@@ -285,6 +285,18 @@ async fn allowing_the_task_never_covers_the_terminal() {
     mac.app = "Terminal";
     run(&Script::new(&[command, ENTER, DONE]), &mut mac).await.0.unwrap();
     assert!(matches!(&mac.asked[..], [Question::Action(_), Question::Action(_)]));
+}
+
+#[tokio::test]
+async fn never_asks_when_that_is_turned_off() {
+    let brain = Script::new(&[TYPE, ENTER, DONE]);
+    let mut mac = PretendMac::new(|| Answer::Stop);
+    mac.app = "WhatsApp";
+    mac.moves_mouse = true;
+
+    run_asking(Asking::Never, &brain, &mut mac).await.0.unwrap();
+
+    assert!(mac.asked.is_empty() && mac.done.len() == 2);
 }
 
 #[tokio::test]

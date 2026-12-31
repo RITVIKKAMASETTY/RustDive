@@ -2,7 +2,7 @@
 
 export type Mode = "vision" | "text_only";
 
-export type Asking = "once" | "every_step";
+export type Asking = "never" | "once" | "every_step";
 
 export type Request =
   | { type: "run"; goal: string; mode: Mode; asking: Asking }

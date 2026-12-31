@@ -12,8 +12,10 @@ const MAX_ACTION: usize = 600;
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Asking {
-    /// Once for the whole task, then only for risky actions.
+    /// Never, not even before something risky. The ways to stop still work.
     #[default]
+    Never,
+    /// Once for the whole task, then only for risky actions.
     Once,
     EveryStep,
 }
@@ -43,6 +45,9 @@ impl Approval {
 
     /// What to ask the user before this action, or `None` if they've already agreed to it.
     pub fn question(&self, request: &Request) -> Option<Question> {
+        if self.asking == Asking::Never {
+            return None;
+        }
         let action = shorten(request.action, MAX_ACTION);
 
         if let Some(risk) = &request.risk {
@@ -155,6 +160,13 @@ mod tests {
         // Allowing it once is enough.
         approval.allow(&Question::Action(String::new()), "Mail");
         assert!(!asks(&approval, "Mail"));
+    }
+
+    #[test]
+    fn can_be_turned_off() {
+        let approval = Approval::new(Asking::Never);
+
+        assert_eq!(approval.question(&request(Some("It says \"send\""))), None);
     }
 
     #[test]

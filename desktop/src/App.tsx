@@ -16,7 +16,7 @@ const STATUS_TEXT = {
 export function App() {
   const [state, dispatch] = useReducer(update, initialState);
   const [mode, setMode] = useState<Mode>("vision");
-  const [asking, setAsking] = useState<Asking>("once");
+  const [asking, setAsking] = useState<Asking>("never");
   const busy = state.status !== "idle";
 
   useEffect(() => {
@@ -82,19 +82,20 @@ export function App() {
         </p>
 
         <label className="option">
-          <input
-            type="checkbox"
-            checked={asking === "every_step"}
+          Ask me first
+          <select
+            value={asking}
             disabled={busy}
-            onChange={(event) => setAsking(event.target.checked ? "every_step" : "once")}
-          />
-          Ask me before every step
+            onChange={(event) => setAsking(event.target.value as Asking)}
+          >
+            <option value="never">Never</option>
+            <option value="once">Once per task, and before risky steps</option>
+            <option value="every_step">Before every step</option>
+          </select>
         </label>
-        <p className="hint">
-          {asking === "every_step"
-            ? "You approve each action in a pop-up."
-            : "You approve the task once. I ask again before anything that looks risky."}
-        </p>
+        {asking === "never" && (
+          <p className="hint">I act without asking, even if a step sends or deletes something.</p>
+        )}
 
         <p className="hint">
           This window hides while I work. To stop, choose Stop in a pop-up, push the mouse into the

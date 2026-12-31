@@ -1,7 +1,10 @@
 use super::{local::LocalReader, microphone::record_speech, recording::Recording};
 use crate::{
     inference::groq::GroqClient,
-    safety::confirm::{Answer, ask_user},
+    safety::{
+        approval::Asking,
+        confirm::{Answer, ask_user},
+    },
 };
 use anyhow::{Result, bail};
 
@@ -17,8 +20,8 @@ pub async fn listen_once(groq: &GroqClient) -> Result<String> {
     Ok(text)
 }
 
-/// Listens for a goal and checks it was heard correctly. `None` means the user chose to stop.
-pub async fn listen_for_goal(groq: &GroqClient) -> Result<Option<String>> {
+/// Listens for a goal and checks it was heard correctly, unless the user never wants to be asked. `None` means the user chose to stop.
+pub async fn listen_for_goal(groq: &GroqClient, asking: Asking) -> Result<Option<String>> {
     if LocalReader::is_available() {
         println!("Your recording is turned into text on this Mac and never sent.");
     } else {
@@ -38,6 +41,9 @@ pub async fn listen_for_goal(groq: &GroqClient) -> Result<Option<String>> {
         }
         println!("Heard: {text}");
 
+        if asking == Asking::Never {
+            return Ok(Some(text));
+        }
         // Speech is easy to mishear, so never start on it without checking.
         match ask_user(&format!("I heard:\n\n{text}\n\nAllow starts this. Skip lets you say it again.")).await? {
             Answer::Allow => return Ok(Some(text)),
