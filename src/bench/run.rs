@@ -7,7 +7,7 @@ use super::{
 use crate::{
     agent::{
         event::{Event, Outcome},
-        task::{Mode, is_final, run_loop},
+        task::{Mode, Options, is_final, run_loop},
         world::{Brain, Mac, World},
     },
     inference::groq::GroqClient,
@@ -22,13 +22,13 @@ use std::{cell::RefCell, time::Instant};
 pub async fn run_once(
     groq: &GroqClient,
     task: &Task,
-    mode: Mode,
+    options: Options,
     stop: &StopButton,
     report: impl Fn(&Event),
 ) -> Result<Option<Record>> {
     let usage_before = groq.usage();
     let mut mac = Mac::new(stop)?;
-    let result = measure(groq, &mut mac, task, mode, report, find_problem).await;
+    let result = measure(groq, &mut mac, task, options, report, find_problem).await;
 
     // However it ended, a pressed button means it was the user's choice.
     if stop.is_pressed() {
@@ -39,7 +39,7 @@ pub async fn run_once(
     };
 
     let usage = groq.usage().since(&usage_before);
-    record.model = groq.model(mode == Mode::Vision).to_string();
+    record.model = groq.model(options.mode == Mode::Vision).to_string();
     record.ai_seconds = usage.time.as_secs_f64();
     record.tokens = usage.tokens();
 
@@ -51,7 +51,7 @@ async fn measure(
     brain: &impl Brain,
     world: &mut impl World,
     task: &Task,
-    mode: Mode,
+    options: Options,
     report: impl Fn(&Event),
     find_problem: impl FnOnce(&Check) -> Option<String>,
 ) -> Result<Option<Record>> {
@@ -59,7 +59,7 @@ async fn measure(
     let counter = RefCell::new(Counter::default());
     let started = Instant::now();
 
-    let result = run_loop(brain, world, &task.goal, mode, History::default(), |event| {
+    let result = run_loop(brain, world, &task.goal, options, History::default(), |event| {
         counter.borrow_mut().add(&event, Instant::now());
         report(&event);
     })
@@ -83,7 +83,7 @@ async fn measure(
 
     Ok(Some(Record {
         task: task.name.clone(),
-        mode,
+        mode: options.mode,
         model: String::new(),
         passed: problem.is_none(),
         problem,
@@ -107,7 +107,7 @@ mod tests {
         agent::loop_tests::{PretendMac, Script},
         bench::task::load_tasks,
         inference::error::GroqError,
-        safety::confirm::Answer,
+        safety::{approval::Asking, confirm::Answer},
     };
     use anyhow::anyhow;
 
@@ -122,6 +122,7 @@ mod tests {
     }
 
     const OPEN: &str = r#"{"type": "open_app", "name": "TextEdit"}"#;
+    const OPTIONS: Options = Options { mode: Mode::Vision, asking: Asking::Once };
     const DONE: &str = r#"{"type": "done", "summary": "It's open"}"#;
 
     async fn try_out(
@@ -132,7 +133,7 @@ mod tests {
         let task = load_tasks(Some("open-app")).unwrap().remove(0);
         let mut mac = PretendMac::new(answer);
 
-        measure(brain, &mut mac, &task, Mode::Vision, |_| {}, |_| problem.map(str::to_string)).await
+        measure(brain, &mut mac, &task, OPTIONS, |_| {}, |_| problem.map(str::to_string)).await
     }
 
     #[tokio::test]

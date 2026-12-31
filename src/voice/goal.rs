@@ -42,7 +42,7 @@ pub async fn listen_for_goal(groq: &GroqClient) -> Result<Option<String>> {
         match ask_user(&format!("I heard:\n\n{text}\n\nAllow starts this. Skip lets you say it again.")).await? {
             Answer::Allow => return Ok(Some(text)),
             Answer::Skip => continue,
-            Answer::Stop => return Ok(None),
+            Answer::Stop | Answer::AskEachStep => return Ok(None),
         }
     }
 }

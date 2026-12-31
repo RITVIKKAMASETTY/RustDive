@@ -5,7 +5,7 @@ use cli::Command;
 use rustdive::{
     agent::{
         observe::print_view,
-        task::{Mode, run_task, suggest},
+        task::{Mode, Options, run_task, suggest},
     },
     bench::{
         record::{self, RESULTS_FILE},
@@ -17,7 +17,7 @@ use rustdive::{
     log::{LOG_FILE, Log, read_last},
     memory::history::History,
     notify::notify,
-    safety::stop::StopButton,
+    safety::{approval::Asking, stop::StopButton},
     setup::check_setup,
     voice::{
         assistant::{next_task, while_listening},
@@ -100,7 +100,7 @@ fn stop_button() -> StopButton {
     stop
 }
 
-/// Keeps listening and does one task after another. The user still approves every action.
+/// Keeps listening and does one task after another. The user approves each task and anything risky.
 async fn listen(groq: &GroqClient, mode: Mode, log: &Log) -> Result<()> {
     log.say("Loading the speech model...");
     let mut ears = Ears::open()?;
@@ -160,7 +160,7 @@ async fn run(
     log.say(format!("Goal: {goal}"));
     explain(mode, log);
 
-    let result = run_task(groq, goal, mode, history, stop, |event| log.say(event)).await;
+    let result = run_task(groq, goal, Options { mode, asking: Asking::Once }, history, stop, |event| log.say(event)).await;
 
     if let Ok(outcome) = &result {
         log.say(format!("\n{outcome}"));
@@ -208,13 +208,13 @@ fn explain_sending(mode: Mode, log: &Log) {
     }
 }
 
-/// Runs benchmark tasks one after another. The user still approves every action.
+/// Runs benchmark tasks one after another. The user approves each task and anything risky.
 async fn bench(groq: &GroqClient, name: Option<&str>, mode: Mode, log: &Log) -> Result<()> {
     let tasks = load_tasks(name)?;
     let results = Path::new(RESULTS_FILE);
 
     explain(mode, log);
-    log.say("Allow every sensible action. The time you take to answer isn't counted.");
+    log.say("Allow the task and every sensible action. The time you take to answer isn't counted.");
 
     let stop = stop_button();
 
@@ -225,7 +225,7 @@ async fn bench(groq: &GroqClient, name: Option<&str>, mode: Mode, log: &Log) -> 
             break;
         }
 
-        let Some(record) = run_once(groq, &task, mode, &stop, |event| log.say(event)).await? else {
+        let Some(record) = run_once(groq, &task, Options { mode, asking: Asking::Once }, &stop, |event| log.say(event)).await? else {
             log.say("\nStopped by you, so this run wasn't saved");
             break;
         };

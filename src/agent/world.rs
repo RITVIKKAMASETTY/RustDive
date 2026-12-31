@@ -14,7 +14,7 @@ use crate::{
     },
     perception::{front_app::front_app, tree::UiTree},
     safety::{
-        confirm::{Answer, ask_user},
+        confirm::{self, Answer, Question},
         stop::{StopButton, check_emergency_stop, unless_stopped},
     },
 };
@@ -48,8 +48,8 @@ pub(crate) trait Brain {
 /// Tests use a pretend one, so nothing on the Mac is touched.
 pub(crate) trait World {
     fn look(&mut self) -> Result<(Screenshot, UiTree)>;
-    /// Asks the user whether an action is fine.
-    async fn ask(&mut self, question: &str) -> Result<Answer>;
+    /// Asks the user whether an action or the whole task is fine.
+    async fn ask(&mut self, question: &Question) -> Result<Answer>;
     fn act(&mut self, action: &Action, shot: &Screenshot, ui: &UiTree) -> Result<()>;
     /// Fails if the user wants everything to stop.
     fn check_stop(&self) -> Result<()>;
@@ -121,8 +121,8 @@ impl World for Mac<'_> {
         self.observer.look()
     }
 
-    async fn ask(&mut self, question: &str) -> Result<Answer> {
-        self.unless_stopped(ask_user(question)).await?
+    async fn ask(&mut self, question: &Question) -> Result<Answer> {
+        self.unless_stopped(confirm::ask(question)).await?
     }
 
     fn act(&mut self, action: &Action, shot: &Screenshot, ui: &UiTree) -> Result<()> {

@@ -12,7 +12,13 @@ use crate::{
     inference::{error::GroqError, groq::GroqClient},
     memory::history::History,
     perception::tree::UiTree,
-    safety::{confirm::Answer, stop::StopButton, validate::validate},
+    safety::{
+        approval::{Approval, Asking, Request},
+        confirm::{Answer, Question},
+        risk::risk,
+        stop::StopButton,
+        validate::validate,
+    },
 };
 use anyhow::{Error, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -30,17 +36,24 @@ pub enum Mode {
     TextOnly,
 }
 
+/// How to do a task.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Options {
+    pub mode: Mode,
+    pub asking: Asking,
+}
+
 /// Works on the goal one action at a time: look, decide, check, ask, act, repeat.
 /// `history` can mention earlier tasks. `report` is called with everything that happens along the way.
 pub async fn run_task(
     groq: &GroqClient,
     goal: &str,
-    mode: Mode,
+    options: Options,
     history: History,
     stop: &StopButton,
     report: impl Fn(Event),
 ) -> Result<Outcome> {
-    run_loop(groq, &mut Mac::new(stop)?, goal, mode, history, report).await
+    run_loop(groq, &mut Mac::new(stop)?, goal, options, history, report).await
 }
 
 /// Asks the AI for its first action, checks it, and describes it without doing it.
@@ -76,7 +89,10 @@ pub(super) async fn suggest_from(
     let (decision, seen_as) = brain.decide(goal, &nothing_yet, shot, ui, mode, report).await?;
 
     let verdict = match check(&decision.action, ui, seen_as) {
-        Ok(()) => "Next:   it would ask you, then do it. Nothing was done.".to_string(),
+        Ok(()) => match risk(&decision.action, shot, ui) {
+            Some(why) => format!("Next:   it would ask you about this action. {why}. Nothing was done."),
+            None => "Next:   once you allow the task, it would do this. Nothing was done.".to_string(),
+        },
         Err(error) => format!("Next:   it would be rejected, because {error}. Nothing was done."),
     };
 
@@ -88,10 +104,11 @@ pub(crate) async fn run_loop(
     brain: &impl Brain,
     world: &mut impl World,
     goal: &str,
-    mode: Mode,
+    options: Options,
     mut history: History,
     report: impl Fn(Event),
 ) -> Result<Outcome> {
+    let mut approval = Approval::new(options.asking);
     let mut failures = 0;
     // The screen as it was before the last action, so we can see what that action did.
     let mut before_action = None;
@@ -123,7 +140,7 @@ pub(crate) async fn run_loop(
         // Decide
         report(Event::Thinking { step, elements: ui.elements.len() });
         let steps_so_far = history.to_prompt();
-        let thinking = brain.decide(goal, &steps_so_far, &shot, &ui, mode, &report);
+        let thinking = brain.decide(goal, &steps_so_far, &shot, &ui, options.mode, &report);
         // `seen_as` is text only if the AI couldn't look at the picture this time.
         let (decision, seen_as) = match world.unless_stopped(thinking).await? {
             Ok(answer) => answer,
@@ -157,19 +174,21 @@ pub(crate) async fn run_loop(
 
         // Ask
         if !matches!(action, Action::Wait { .. }) {
-            report(Event::Asking);
-            match world.ask(&format!("{description}\n\nWhy: {}", decision.reason)).await? {
-                Answer::Allow => report(Event::Allowed),
-                Answer::Skip => {
+            let request = Request {
+                goal,
+                action: &description,
+                reason: &decision.reason,
+                risk: risk(&action, &shot, &ui),
+            };
+            match get_permission(world, &mut approval, &request, &report).await? {
+                Answer::Allow => {}
+                Answer::Stop => return Ok(Outcome::StoppedByUser),
+                Answer::Skip | Answer::AskEachStep => {
                     report(Event::Skipped);
                     history.add(format!("{description}: the user refused this, try something else"));
                     continue;
                 }
-                Answer::Stop => return Ok(Outcome::StoppedByUser),
             }
-
-            // Let the pop-up disappear.
-            world.pause(Duration::from_millis(300)).await;
         }
 
         // Opening an app or waiting is safe wherever the user is. Anything else is not.
@@ -196,6 +215,39 @@ pub(crate) async fn run_loop(
     }
 
     bail!("Stopped after {MAX_STEPS} steps without finishing")
+}
+
+/// Asks the user, unless they've already agreed to this.
+async fn get_permission(
+    world: &mut impl World,
+    approval: &mut Approval,
+    request: &Request<'_>,
+    report: &impl Fn(Event),
+) -> Result<Answer> {
+    let Some(mut question) = approval.question(request) else {
+        return Ok(Answer::Allow);
+    };
+    report(Event::Asking);
+    let mut answer = world.ask(&question).await?;
+
+    if answer == Answer::AskEachStep {
+        approval.ask_every_step();
+        // They haven't answered for this action yet.
+        if let Some(about_action) = approval.question(request) {
+            question = about_action;
+            answer = world.ask(&question).await?;
+        }
+    }
+    if answer == Answer::Allow {
+        report(Event::Allowed);
+        if matches!(question, Question::Task(_)) {
+            approval.allow_task();
+        }
+        // Let the pop-up disappear.
+        world.pause(Duration::from_millis(300)).await;
+    }
+
+    Ok(answer)
 }
 
 /// A wrong key or a used-up day won't get better by trying again.

@@ -1,3 +1,4 @@
+pub mod approval;
 pub mod confirm;
 pub mod permissions;
 pub mod redact;

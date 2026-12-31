@@ -3,13 +3,16 @@
 use super::{
     action::{Action, Decision},
     event::{Event, Outcome},
-    task::{Mode, run_loop, suggest_from},
+    task::{Mode, Options, run_loop, suggest_from},
     world::{Brain, World},
 };
 use crate::{
     capture::screenshot::Screenshot, inference::error::GroqError, memory::history::History,
     perception::tree::UiTree,
-    safety::confirm::Answer,
+    safety::{
+        approval::Asking,
+        confirm::{Answer, Question},
+    },
 };
 use anyhow::{Context, Result, bail};
 use image::{Rgba, RgbaImage};
@@ -64,6 +67,7 @@ impl Brain for Script {
 }
 
 /// A Mac whose screen changes with every action, and whose user always gives the same answer.
+/// Skip can't be chosen for a whole task, so there it means "Ask each step".
 pub(crate) struct PretendMac {
     answer: fn() -> Answer,
     works: bool,
@@ -74,7 +78,9 @@ pub(crate) struct PretendMac {
     /// The numbers of the looks that fail, counting from 1.
     bad_looks: std::ops::Range<u32>,
     looks: u32,
-    asked: u32,
+    /// The app in front.
+    app: &'static str,
+    asked: Vec<Question>,
     done: Vec<Action>,
     stopped: Cell<bool>,
 }
@@ -88,7 +94,8 @@ impl PretendMac {
             switched: false,
             bad_looks: 0..0,
             looks: 0,
-            asked: 0,
+            app: "TextEdit",
+            asked: Vec::new(),
             done: Vec::new(),
             stopped: Cell::new(false),
         }
@@ -104,14 +111,18 @@ impl World for PretendMac {
         let brightness = self.done.len() as u8 * 10;
         let image = RgbaImage::from_pixel(320, 200, Rgba([brightness; 4]));
 
-        Ok((Screenshot { image, scale: 1.0 }, UiTree::default()))
+        Ok((Screenshot { image, scale: 1.0 }, UiTree::pretend_typing(self.app, "")))
     }
 
-    async fn ask(&mut self, _: &str) -> Result<Answer> {
-        self.asked += 1;
+    async fn ask(&mut self, question: &Question) -> Result<Answer> {
+        let about_task = matches!(question, Question::Task(_));
+        self.asked.push(question.clone());
         self.stopped.set(self.stop_after_asking);
 
-        Ok((self.answer)())
+        Ok(match (self.answer)() {
+            Answer::Skip if about_task => Answer::AskEachStep,
+            answer => answer,
+        })
     }
 
     fn act(&mut self, action: &Action, _: &Screenshot, _: &UiTree) -> Result<()> {
@@ -153,9 +164,18 @@ impl World for PretendMac {
 }
 
 async fn run(brain: &Script, mac: &mut PretendMac) -> (Result<Outcome>, Vec<Event>) {
+    run_asking(Asking::Once, brain, mac).await
+}
+
+async fn run_asking(
+    asking: Asking,
+    brain: &Script,
+    mac: &mut PretendMac,
+) -> (Result<Outcome>, Vec<Event>) {
+    let options = Options { mode: Mode::Vision, asking };
     let events = RefCell::new(Vec::new());
     let report = |event| events.borrow_mut().push(event);
-    let result = run_loop(brain, mac, "Say hello", Mode::Vision, History::default(), report).await;
+    let result = run_loop(brain, mac, "Say hello", options, History::default(), report).await;
 
     (result, events.into_inner())
 }
@@ -166,7 +186,7 @@ async fn a_suggestion_says_what_would_happen() {
     let brain = Script::new(&[TYPE, r#"{"type": "click_element", "id": 9}"#]);
 
     let good = suggest_from(&brain, &shot, &ui, "Say hello", Mode::Vision, &|_| {}).await.unwrap();
-    assert!(good.contains("type \"hello\"") && good.contains("would ask you"), "{good}");
+    assert!(good.contains("type \"hello\"") && good.contains("once you allow the task"), "{good}");
 
     let bad = suggest_from(&brain, &shot, &ui, "Say hello", Mode::Vision, &|_| {}).await.unwrap();
     assert!(bad.contains("rejected"), "{bad}");
@@ -186,11 +206,45 @@ async fn does_the_actions_in_order_and_finishes() {
     assert_eq!(result.unwrap(), Outcome::Finished("Said hello".to_string()));
     assert_eq!(mac.done.len(), 2);
     assert_eq!(mac.done[0], Action::TypeText { text: "hello".to_string() });
-    assert_eq!(mac.asked, 2);
+    // Both are harmless in TextEdit, so allowing the task is enough.
+    assert!(matches!(&mac.asked[..], [Question::Task(_)]));
 
     // The AI must be told what it did and what that changed.
     let last = brain.seen.borrow().last().unwrap().clone();
     assert!(last.contains("performed") && last.contains("the screen changed"), "{last}");
+}
+
+#[tokio::test]
+async fn asks_again_before_anything_risky() {
+    let brain = Script::new(&[TYPE, ENTER, DONE]);
+    let mut mac = PretendMac::new(|| Answer::Allow);
+    // Here, Enter could send the message.
+    mac.app = "WhatsApp";
+
+    run(&brain, &mut mac).await.0.unwrap();
+
+    assert!(matches!(&mac.asked[..], [Question::Task(_), Question::Action(_)]));
+}
+
+#[tokio::test]
+async fn allowing_something_risky_does_not_allow_the_task() {
+    let brain = Script::new(&[ENTER, TYPE, DONE]);
+    let mut mac = PretendMac::new(|| Answer::Allow);
+    mac.app = "WhatsApp";
+
+    run(&brain, &mut mac).await.0.unwrap();
+
+    assert!(matches!(&mac.asked[..], [Question::Action(_), Question::Task(_)]));
+}
+
+#[tokio::test]
+async fn can_ask_about_every_step() {
+    let brain = Script::new(&[TYPE, ENTER, DONE]);
+    let mut mac = PretendMac::new(|| Answer::Allow);
+
+    run_asking(Asking::EveryStep, &brain, &mut mac).await.0.unwrap();
+
+    assert!(matches!(&mac.asked[..], [Question::Action(_), Question::Action(_)]));
 }
 
 #[tokio::test]
@@ -211,7 +265,7 @@ async fn stop_ends_the_task_at_once() {
     let (result, _) = run(&Script::new(&[TYPE, ENTER]), &mut mac).await;
 
     assert_eq!(result.unwrap(), Outcome::StoppedByUser);
-    assert!(mac.done.is_empty() && mac.asked == 1);
+    assert!(mac.done.is_empty() && mac.asked.len() == 1);
 }
 
 #[tokio::test]
@@ -275,7 +329,7 @@ async fn bad_actions_are_rejected_without_asking() {
     // Three failures in a row end the task before the AI can say it's done.
     assert!(result.unwrap_err().to_string().contains("3 failures"));
     assert_eq!(events.iter().filter(|event| matches!(event, Event::Rejected(_))).count(), 3);
-    assert!(mac.done.is_empty() && mac.asked == 0);
+    assert!(mac.done.is_empty() && mac.asked.is_empty());
 }
 
 #[tokio::test]
@@ -287,7 +341,7 @@ async fn never_clicks_a_position_it_could_not_see() {
 
     let (_, events) = run(&brain, &mut mac).await;
 
-    assert!(mac.done.is_empty() && mac.asked == 0);
+    assert!(mac.done.is_empty() && mac.asked.is_empty());
     assert!(events.iter().any(|event| matches!(event, Event::Rejected(_))));
 }
 
@@ -309,12 +363,12 @@ async fn gives_up_when_nothing_works() {
     let mut mac = PretendMac::new(|| Answer::Allow);
     mac.works = false;
     let (result, _) = run(&Script::new(&[TYPE; 20]), &mut mac).await;
-    assert!(result.is_err() && mac.asked == 3);
+    assert!(result.is_err() && mac.asked.len() == 1);
 
     // An unreachable AI counts too.
     let mut mac = PretendMac::new(|| Answer::Allow);
     let (result, _) = run(&Script::new(&[]), &mut mac).await;
-    assert!(result.is_err() && mac.asked == 0);
+    assert!(result.is_err() && mac.asked.is_empty());
 }
 
 #[tokio::test]
