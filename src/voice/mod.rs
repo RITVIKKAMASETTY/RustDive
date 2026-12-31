@@ -5,3 +5,4 @@ pub mod microphone;
 pub mod permission;
 pub mod recording;
 pub mod speak;
+pub mod wake_word;
