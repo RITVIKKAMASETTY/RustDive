@@ -65,12 +65,12 @@ async fn use_ai(command: Command, log: &Log) -> Result<()> {
     let groq = GroqClient::from_env()?;
 
     match command {
-        Command::Run { goal, mode, speak } => {
-            run(&groq, &goal, mode, History::default(), speak, log, &stop_button()).await?;
+        Command::Run { goal, options, speak } => {
+            run(&groq, &goal, options, History::default(), speak, log, &stop_button()).await?;
             Ok(())
         }
-        Command::Listen { mode } => listen(&groq, mode, log).await,
-        Command::Bench { task, mode } => bench(&groq, task.as_deref(), mode, log).await,
+        Command::Listen { options } => listen(&groq, options, log).await,
+        Command::Bench { task, options } => bench(&groq, task.as_deref(), options, log).await,
         Command::DryRun { goal, mode } => {
             log.say(format!("Dry run, goal: {goal}"));
             explain_sending(mode, log);
@@ -78,9 +78,9 @@ async fn use_ai(command: Command, log: &Log) -> Result<()> {
             log.say(suggest(&groq, &goal, mode, |event| log.say(event)).await?);
             Ok(())
         }
-        Command::Voice { mode, speak } => match listen_for_goal(&groq).await? {
+        Command::Voice { options, speak } => match listen_for_goal(&groq).await? {
             Some(goal) => {
-                run(&groq, &goal, mode, History::default(), speak, log, &stop_button()).await?;
+                run(&groq, &goal, options, History::default(), speak, log, &stop_button()).await?;
                 Ok(())
             }
             None => {
@@ -101,11 +101,11 @@ fn stop_button() -> StopButton {
 }
 
 /// Keeps listening and does one task after another. The user approves each task and anything risky.
-async fn listen(groq: &GroqClient, mode: Mode, log: &Log) -> Result<()> {
+async fn listen(groq: &GroqClient, options: Options, log: &Log) -> Result<()> {
     log.say("Loading the speech model...");
     let mut ears = Ears::open()?;
 
-    explain(mode, log);
+    explain(options, log);
     log.say("Your voice is turned into text on this Mac and never sent. Only your tasks are.");
     log.say("\nSay \"Computer\" and then a task, such as: Computer, open TextEdit.");
     log.say("Say \"Computer, stop\" to stop a task, or \"Computer, goodbye\" to finish.");
@@ -122,7 +122,7 @@ async fn listen(groq: &GroqClient, mode: Mode, log: &Log) -> Result<()> {
 
         let stop = StopButton::default();
         let ctrl_c = tokio::spawn(stop_on_ctrl_c(stop.clone()));
-        let work = run(groq, &task, mode, History::after(&earlier_tasks), false, log, &stop);
+        let work = run(groq, &task, options, History::after(&earlier_tasks), false, log, &stop);
         let (result, goodbye) = while_listening(&mut ears, &stop, work).await;
         // Each task counts its own presses, so an old one mustn't force the program to end.
         ctrl_c.abort();
@@ -151,16 +151,16 @@ async fn listen(groq: &GroqClient, mode: Mode, log: &Log) -> Result<()> {
 async fn run(
     groq: &GroqClient,
     goal: &str,
-    mode: Mode,
+    options: Options,
     history: History,
     speak: bool,
     log: &Log,
     stop: &StopButton,
 ) -> Result<String> {
     log.say(format!("Goal: {goal}"));
-    explain(mode, log);
+    explain(options, log);
 
-    let result = run_task(groq, goal, Options { mode, asking: Asking::Once }, history, stop, |event| log.say(event)).await;
+    let result = run_task(groq, goal, options, history, stop, |event| log.say(event)).await;
 
     if let Ok(outcome) = &result {
         log.say(format!("\n{outcome}"));
@@ -191,9 +191,13 @@ fn show_notification(text: &str, log: &Log) {
     }
 }
 
-/// Says what will be sent to Groq, and how to stop.
-fn explain(mode: Mode, log: &Log) {
-    explain_sending(mode, log);
+/// Says what will be sent to Groq, when the user is asked, and how to stop.
+fn explain(options: Options, log: &Log) {
+    explain_sending(options.mode, log);
+    log.say(match options.asking {
+        Asking::Once => "You allow the task once. I'll ask again before anything that looks risky.",
+        Asking::EveryStep => "I'll ask you before every action.",
+    });
     log.say("To stop: choose Stop, push the mouse into the top-left corner, or press Ctrl+C here.");
 }
 
@@ -209,11 +213,11 @@ fn explain_sending(mode: Mode, log: &Log) {
 }
 
 /// Runs benchmark tasks one after another. The user approves each task and anything risky.
-async fn bench(groq: &GroqClient, name: Option<&str>, mode: Mode, log: &Log) -> Result<()> {
+async fn bench(groq: &GroqClient, name: Option<&str>, options: Options, log: &Log) -> Result<()> {
     let tasks = load_tasks(name)?;
     let results = Path::new(RESULTS_FILE);
 
-    explain(mode, log);
+    explain(options, log);
     log.say("Allow the task and every sensible action. The time you take to answer isn't counted.");
 
     let stop = stop_button();
@@ -225,7 +229,7 @@ async fn bench(groq: &GroqClient, name: Option<&str>, mode: Mode, log: &Log) -> 
             break;
         }
 
-        let Some(record) = run_once(groq, &task, Options { mode, asking: Asking::Once }, &stop, |event| log.say(event)).await? else {
+        let Some(record) = run_once(groq, &task, options, &stop, |event| log.say(event)).await? else {
             log.say("\nStopped by you, so this run wasn't saved");
             break;
         };

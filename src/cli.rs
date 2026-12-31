@@ -1,4 +1,7 @@
-use rustdive::agent::task::Mode;
+use rustdive::{
+    agent::task::{Mode, Options},
+    safety::approval::Asking,
+};
 use anyhow::{Result, bail};
 
 pub const HELP: &str = "Usage:
@@ -14,6 +17,7 @@ pub const HELP: &str = "Usage:
 
 Options:
   --dry-run      show the first action the AI would choose, without doing it
+  --ask-every    ask about every action, not just the task and risky actions
   --text-only    never send screenshots, only text
   --speak        say the result out loud";
 
@@ -23,17 +27,18 @@ pub enum Command {
     Look,
     Log,
     Check,
-    Run { goal: String, mode: Mode, speak: bool },
-    Voice { mode: Mode, speak: bool },
-    Listen { mode: Mode },
+    Run { goal: String, options: Options, speak: bool },
+    Voice { options: Options, speak: bool },
+    Listen { options: Options },
     DryRun { goal: String, mode: Mode },
-    Bench { task: Option<String>, mode: Mode },
+    Bench { task: Option<String>, options: Options },
     Report,
 }
 
 /// Reads the words typed after the program's name.
 pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
     let mut mode = Mode::Vision;
+    let mut asking = Asking::Once;
     let mut look = false;
     let mut voice = false;
     let mut listen = false;
@@ -55,6 +60,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
             "--listen" => listen = true,
             "--voice" => voice = true,
             "--speak" => speak = true,
+            "--ask-every" => asking = Asking::EveryStep,
             "--text-only" => mode = Mode::TextOnly,
             // Options come first, so dashes inside the goal itself are fine.
             option if option.starts_with("--") && goal.is_empty() => {
@@ -71,6 +77,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
         return Ok(Command::Report);
     }
 
+    let options = Options { mode, asking };
     let goal = goal.join(" ").trim().to_string();
     // Never let a dry run turn into a real one because of another option.
     if dry_run && (listen || bench || voice || speak) {
@@ -80,19 +87,19 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
         if bench || voice || !goal.is_empty() {
             bail!("--listen is used on its own. Say the task instead");
         }
-        return Ok(Command::Listen { mode });
+        return Ok(Command::Listen { options });
     }
     if bench {
         if voice || speak {
             bail!("--bench can't be used with --voice or --speak");
         }
-        return Ok(Command::Bench { task: (!goal.is_empty()).then_some(goal), mode });
+        return Ok(Command::Bench { task: (!goal.is_empty()).then_some(goal), options });
     }
     if voice {
         if !goal.is_empty() {
             bail!("Either type the task or use --voice, not both");
         }
-        return Ok(Command::Voice { mode, speak });
+        return Ok(Command::Voice { options, speak });
     }
     if goal.is_empty() {
         bail!("Tell me what to do\n\n{HELP}");
@@ -102,12 +109,16 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command> {
         return Ok(Command::DryRun { goal, mode });
     }
 
-    Ok(Command::Run { goal, mode, speak })
+    Ok(Command::Run { goal, options, speak })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn once(mode: Mode) -> Options {
+        Options { mode, asking: Asking::Once }
+    }
 
     fn read(words: &[&str]) -> Result<Command> {
         parse(words.iter().map(|word| word.to_string()))
@@ -115,7 +126,7 @@ mod tests {
 
     #[test]
     fn reads_a_goal_with_or_without_quotes() {
-        let expected = Command::Run { goal: "Open TextEdit".to_string(), mode: Mode::Vision, speak: false };
+        let expected = Command::Run { goal: "Open TextEdit".to_string(), options: once(Mode::Vision), speak: false };
 
         assert_eq!(read(&["Open TextEdit"]).unwrap(), expected);
         assert_eq!(read(&["Open", "TextEdit"]).unwrap(), expected);
@@ -129,20 +140,27 @@ mod tests {
         assert_eq!(read(&["--help"]).unwrap(), Command::Help);
         assert_eq!(
             read(&["--text-only", "Save"]).unwrap(),
-            Command::Run { goal: "Save".to_string(), mode: Mode::TextOnly, speak: false }
+            Command::Run { goal: "Save".to_string(), options: once(Mode::TextOnly), speak: false }
         );
     }
 
     #[test]
+    fn can_ask_about_every_action() {
+        let expected = Options { mode: Mode::Vision, asking: Asking::EveryStep };
+
+        assert_eq!(read(&["--listen", "--ask-every"]).unwrap(), Command::Listen { options: expected });
+    }
+
+    #[test]
     fn reads_voice() {
-        assert_eq!(read(&["--voice"]).unwrap(), Command::Voice { mode: Mode::Vision, speak: false });
+        assert_eq!(read(&["--voice"]).unwrap(), Command::Voice { options: once(Mode::Vision), speak: false });
         assert_eq!(
             read(&["--voice", "--text-only"]).unwrap(),
-            Command::Voice { mode: Mode::TextOnly, speak: false }
+            Command::Voice { options: once(Mode::TextOnly), speak: false }
         );
         assert_eq!(
             read(&["--voice", "--speak"]).unwrap(),
-            Command::Voice { mode: Mode::Vision, speak: true }
+            Command::Voice { options: once(Mode::Vision), speak: true }
         );
         assert!(read(&["--voice", "Open TextEdit"]).is_err());
     }
@@ -160,17 +178,17 @@ mod tests {
     #[test]
     fn reads_benchmarks() {
         assert_eq!(read(&["--report"]).unwrap(), Command::Report);
-        assert_eq!(read(&["--bench"]).unwrap(), Command::Bench { task: None, mode: Mode::Vision });
+        assert_eq!(read(&["--bench"]).unwrap(), Command::Bench { task: None, options: once(Mode::Vision) });
         assert_eq!(
             read(&["--bench", "--text-only", "open-app"]).unwrap(),
-            Command::Bench { task: Some("open-app".to_string()), mode: Mode::TextOnly }
+            Command::Bench { task: Some("open-app".to_string()), options: once(Mode::TextOnly) }
         );
         assert!(read(&["--bench", "--voice"]).is_err());
     }
 
     #[test]
     fn reads_listen() {
-        let listen = |mode| Command::Listen { mode };
+        let listen = |mode| Command::Listen { options: once(mode) };
 
         assert_eq!(read(&["--listen"]).unwrap(), listen(Mode::Vision));
         assert_eq!(read(&["--listen", "--text-only"]).unwrap(), listen(Mode::TextOnly));
