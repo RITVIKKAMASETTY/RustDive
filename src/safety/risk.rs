@@ -2,7 +2,7 @@
 //! When something isn't clearly harmless, it counts as risky.
 
 use crate::{
-    agent::action::{Action, KeyName},
+    agent::action::{Action, KeyName, ShortcutName},
     capture::screenshot::Screenshot,
     perception::{
         element::UiElement,
@@ -11,11 +11,13 @@ use crate::{
 };
 
 /// Apps where one action can run commands, change the Mac or show secrets.
-const SENSITIVE_APPS: [&str; 27] = [
+const SENSITIVE_APPS: [&str; 45] = [
     "terminal", "iterm", "iterm2", "warp", "ghostty", "kitty", "alacritty", "code", "cursor",
     "antigravity", "xcode", "editor", "automator", "shortcuts", "settings", "preferences", "keychain",
     "password", "passwords", "1password", "bitwarden", "wallet", "bank", "utility", "installer",
-    "monitor", "rustdive",
+    "monitor", "rustdive", "wezterm", "hyper", "tabby", "zed", "idea", "intellij", "pycharm",
+    "webstorm", "rustrover", "studio", "emacs", "vim", "sublime", "docker", "remote", "sharing", "claude",
+    "codex",
 ];
 /// Nothing in here can do harm, not even "Delete".
 const HARMLESS_APPS: [&str; 1] = ["calculator"];
@@ -23,14 +25,14 @@ const HARMLESS_APPS: [&str; 1] = ["calculator"];
 const WRITING_APPS: [&str; 2] = ["textedit", "notes"];
 
 /// Words on buttons that change, send, buy or confirm something.
-const RISKY_WORDS: [&str; 80] = [
+const RISKY_WORDS: [&str; 85] = [
     "accept", "agree", "allow", "apply", "approve", "archive", "authorise", "authorize", "bin", "block", "book",
     "buy", "call", "checkout", "clear", "comment", "confirm", "continue", "deactivate", "delete", "disable",
     "discard", "donate", "don", "download", "eject", "empty", "enable", "erase", "execute", "follow", "forget", "format",
-    "grant", "import", "install", "invite", "join", "leave", "login", "logout", "merge", "move", "ok", "order",
-    "overwrite", "password", "pay", "permanently", "post", "proceed", "publish", "purchase", "push",
-    "quit", "remove", "replace", "reply", "reset", "restart", "restore", "revert", "run", "send",
-    "share", "shut", "sign", "submit", "subscribe", "sync", "transfer", "trash", "unfollow", "uninstall",
+    "grant", "import", "install", "invite", "join", "leave", "login", "logoff", "logout", "merge", "move", "ok", "order",
+    "overwrite", "password", "pay", "payment", "permanently", "post", "proceed", "publish", "purchase", "push",
+    "quit", "reboot", "remove", "replace", "reply", "reset", "restart", "restore", "revert", "run", "send",
+    "share", "shut", "sign", "signout", "signup", "submit", "subscribe", "sync", "transfer", "trash", "unfollow", "uninstall",
     "unsubscribe", "update", "upgrade", "upload", "withdraw", "yes",
 ];
 
@@ -52,6 +54,10 @@ pub fn risk(action: &Action, shot: &Screenshot, ui: &UiTree) -> Option<String> {
             Ok(element) => risky_click(&element.info, ui),
             Err(_) => Some("I can't tell what would be clicked".to_string()),
         },
+        // Even a harmless-looking file can be a program.
+        Action::DoubleClick { .. } if is_any(&ui.app, &["finder"]) => {
+            Some("Opening a file can run it".to_string())
+        }
         Action::Click { x, y } | Action::DoubleClick { x, y } | Action::RightClick { x, y } => {
             let target = shot.grid_to_mouse(*x, *y).ok().and_then(|point| smallest_at(ui, point));
             match target {
@@ -63,7 +69,10 @@ pub fn risk(action: &Action, shot: &Screenshot, ui: &UiTree) -> Option<String> {
             Some("The cursor is in a password field".to_string())
         }
         // Without a text box, letters can be commands. In some mail apps, "e" archives.
-        Action::TypeText { .. } | Action::PressKey { key: KeyName::Backspace }
+        // In Finder, pasting copies files.
+        Action::TypeText { .. }
+        | Action::PressKey { key: KeyName::Backspace }
+        | Action::Shortcut { name: ShortcutName::Cut | ShortcutName::Paste | ShortcutName::Undo }
             if !ui.has_cursor() && !is_any(&ui.app, &HARMLESS_APPS) =>
         {
             Some("I can't see a text box with the cursor in it".to_string())
@@ -100,9 +109,25 @@ fn risky_click(element: &UiElement, ui: &UiTree) -> Option<String> {
     }
 
     let text = format!("{} {}", element.label, element.value);
-    words(&text)
+    words(&split_joined_words(&text))
+        .chain(words(&text))
         .find(|word| RISKY_WORDS.contains(&word.as_str()))
         .map(|word| format!("It says \"{word}\""))
+}
+
+/// Turns "deleteAll" into "delete All".
+fn split_joined_words(text: &str) -> String {
+    let mut result = String::new();
+    let mut after_small = false;
+    for letter in text.chars() {
+        if after_small && letter.is_uppercase() {
+            result.push(' ');
+        }
+        after_small = letter.is_lowercase();
+        result.push(letter);
+    }
+
+    result
 }
 
 fn smallest_at(ui: &UiTree, point: (i32, i32)) -> Option<&UiElement> {
@@ -184,6 +209,30 @@ mod tests {
         assert_eq!(at(110, "Next page"), None);
         assert!(at(110, "Send").is_some());
         assert!(at(500, "Next page").is_some(), "nothing known there");
+    }
+
+    #[test]
+    fn tricks_do_not_get_past() {
+        for label in ["deleteAll", "delete_all", "SignOut", "Signout", "Make a payment", "✅ Allow", "“Post”"] {
+            assert!(click("Safari", "AXButton", label).is_some(), "{label}");
+        }
+        for app in ["Zed", "Android Studio", "IntelliJ IDEA", "Screen Sharing", "TERMINAL"] {
+            assert!(click(app, "AXButton", "Next").is_some(), "{app}");
+        }
+        // A page can name its own elements, but not the app they're in.
+        assert!(click("Safari", "AXButton", "Calculator: Delete").is_some());
+    }
+
+    #[test]
+    fn files_are_not_opened_or_pasted_unasked() {
+        let open = Action::DoubleClick { x: 110, y: 110 };
+        assert!(in_app("Finder", "AXTextField", "holiday.jpg", open).is_some());
+
+        let paste = Action::Shortcut { name: ShortcutName::Paste };
+        assert!(in_app("Finder", "AXButton", "Documents", paste.clone()).is_some());
+
+        let shot = Screenshot { image: RgbaImage::new(10, 10), scale: 1.0 };
+        assert_eq!(risk(&paste, &shot, &UiTree::pretend_typing("TextEdit", "")), None);
     }
 
     #[test]

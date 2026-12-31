@@ -1,7 +1,8 @@
 # RustDive
 
 An AI agent for macOS, written in Rust. Give it a task by typing or speaking. It looks at your
-screen, decides what to do, and uses the mouse and keyboard, asking you before each action.
+screen, decides what to do, and uses the mouse and keyboard, asking you
+once per task and again before anything that looks risky.
 
 > **Early prototype.** The parts are tested separately, but the whole agent has had little real use.
 
@@ -11,11 +12,12 @@ screen, decides what to do, and uses the mouse and keyboard, asking you before e
 look → decide → check → ask you → act → repeat
 ```
 
-- **Look:** a screenshot, the front window's buttons and fields (Accessibility API; apps that hide
+- **Look:** a screenshot, the front window's buttons and fields, the app's menus (Accessibility API; apps that hide
   them are asked to share them while the agent runs), and any other text on the screen (Apple Vision
   OCR). This happens on your Mac.
 - **Decide:** a model on Groq picks one action from a fixed list.
-- **Check and ask:** actions outside the limits are refused, and you approve the rest.
+- **Check and ask:** actions outside the limits are refused. You approve the task, then only what looks
+  risky ([details](#when-it-asks-you)).
 - **Act:** the mouse or keyboard does it, after checking the target hasn't changed.
 
 ## Set up
@@ -53,7 +55,7 @@ The download is a 190 MB English [Whisper](https://huggingface.co/ggerganov/whis
 licence). Building it needs CMake (`brew install cmake`).
 
 Say "Computer, open TextEdit". Say "Computer, stop" to stop a task, or "Computer, goodbye" to finish.
-You still approve each action in a pop-up.
+You still approve each task in a pop-up.
 
 ## Desktop app
 
@@ -79,6 +81,7 @@ cargo run --release -- --check            # check permissions, key and models
 cargo run --release -- --dry-run "Open TextEdit"    # show the first action, but do nothing
 cargo run --release -- "Open TextEdit"
 cargo run --release -- --voice --speak    # say the task, hear the result
+cargo run --release -- --ask-every "..."  # approve every action
 cargo run --release -- --text-only "..."  # never send screenshots
 cargo run --release -- --log              # what happened in the last run
 cargo run --release -- --look             # show what the agent sees, without doing anything
@@ -92,7 +95,7 @@ cargo run --release -- --bench --text-only   # the same, without screenshots
 cargo run --release -- --report              # compare the results so far
 ```
 
-You still approve each action, but your thinking time isn't counted. A task only passes if the app's
+You still answer the pop-ups, but your thinking time isn't counted. A task only passes if the app's
 own window shows the right result, whatever the AI claims. Results stay on your Mac, in
 `benchmarks/results.jsonl`, and hold numbers and names only.
 
@@ -106,6 +109,23 @@ When the vision model reaches its limit, the agent uses the text model for that 
 run ends by showing how many requests are left today.
 
 Optional settings: `GROQ_MODEL`, `GROQ_VISION_MODEL`, `GROQ_SPEECH_MODEL`.
+
+## When it asks you
+
+One pop-up covers the whole task. Choose **Allow task**, **Ask each step** or **Stop**. After that, it
+asks again before:
+
+- clicking something that says send, delete, buy, allow, install, sign in and so on
+- pressing Enter, except in Calculator, TextEdit and Notes
+- doing anything in terminals, code editors, System Settings or password managers
+- clicking an icon it's guessing about, or a place where it can't tell what's there
+- typing a password, or typing when it can't see a text box
+- opening a file in Finder by double-clicking
+- using an app your task didn't mention
+- carrying on after you moved the mouse, or doing the same thing a third time
+
+**This is a word list, not real understanding.** It only knows English words, and a button with a
+harmless name can still do harm. Use `--ask-every` for anything important, and stay nearby.
 
 ## Stopping it
 

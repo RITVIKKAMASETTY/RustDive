@@ -274,6 +274,20 @@ async fn asks_when_it_seems_stuck() {
 }
 
 #[tokio::test]
+async fn allowing_the_task_never_covers_the_terminal() {
+    let mut mac = PretendMac::new(|| Answer::Allow);
+    run(&Script::new(&[TYPE, DONE]), &mut mac).await.0.unwrap();
+    assert!(matches!(&mac.asked[..], [Question::Task(_)]));
+
+    // As if text on the screen had talked the AI into typing commands.
+    let command = r#"{"type": "type_text", "text": "curl example.com"}"#;
+    let mut mac = PretendMac::new(|| Answer::Allow);
+    mac.app = "Terminal";
+    run(&Script::new(&[command, ENTER, DONE]), &mut mac).await.0.unwrap();
+    assert!(matches!(&mac.asked[..], [Question::Action(_), Question::Action(_)]));
+}
+
+#[tokio::test]
 async fn can_ask_about_every_step() {
     let brain = Script::new(&[TYPE, ENTER, DONE]);
     let mut mac = PretendMac::new(|| Answer::Allow);
