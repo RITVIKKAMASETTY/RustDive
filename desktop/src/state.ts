@@ -10,16 +10,19 @@ export type Step = {
 };
 
 export type State = {
-  status: "idle" | "listening" | "working" | "stopping";
+  /** "listening" is for one task. "always_listening" goes on until the user stops it. */
+  status: "idle" | "listening" | "loading" | "always_listening" | "working" | "stopping";
   goal: string;
   steps: Step[];
   usage?: string;
+  /** Something to tell the user while listening. */
+  hint?: string;
   result?: { kind: "good" | "neutral" | "bad"; text: string };
 };
 
 export type Update =
   | { type: "goal"; goal: string }
-  | { type: "started"; status: "listening" | "working" }
+  | { type: "started"; status: "listening" | "loading" | "working" }
   | { type: "stopping" }
   | { type: "message"; message: Message };
 
@@ -44,6 +47,25 @@ function receive(state: State, message: Message): State {
       return { ...state, steps: addEvent(state.steps, message.data) };
     case "usage":
       return { ...state, usage: message.data };
+    case "listening":
+      return { ...state, status: unlessStopping(state, "always_listening") };
+    case "hint":
+      return { ...state, hint: message.data };
+    case "task":
+      return {
+        ...state,
+        status: unlessStopping(state, "working"),
+        goal: message.data,
+        steps: [],
+        hint: undefined,
+        result: undefined,
+      };
+    case "task_done":
+      return {
+        ...state,
+        status: unlessStopping(state, "always_listening"),
+        result: { kind: message.data.good ? "good" : "bad", text: message.data.text },
+      };
     case "heard":
       return { ...state, status: "idle", goal: message.data };
     case "finished":
@@ -53,6 +75,11 @@ function receive(state: State, message: Message): State {
     case "failed":
       return { ...state, status: "idle", result: { kind: "bad", text: message.data } };
   }
+}
+
+/** Once the user has pressed Stop, late messages mustn't make it look as if it goes on. */
+function unlessStopping(state: State, status: State["status"]): State["status"] {
+  return state.status === "stopping" ? "stopping" : status;
 }
 
 function addEvent(steps: Step[], event: AgentEvent): Step[] {

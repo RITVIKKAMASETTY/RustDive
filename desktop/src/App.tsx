@@ -9,6 +9,8 @@ import { initialState, update } from "./state";
 const STATUS_TEXT = {
   idle: "Ready",
   listening: "Listening… say your task, then pause",
+  loading: "Loading the speech model…",
+  always_listening: "Listening… say “Computer” and then your task",
   working: "Working",
   stopping: "Stopping…",
 };
@@ -27,7 +29,8 @@ export function App() {
   }, []);
 
   async function start(request: Request) {
-    dispatch({ type: "started", status: request.type === "listen" ? "listening" : "working" });
+    const status = { run: "working", listen: "listening", keep_listening: "loading" } as const;
+    dispatch({ type: "started", status: status[request.type] });
     try {
       await invoke("start", { request });
     } catch (error) {
@@ -115,11 +118,24 @@ export function App() {
               <button type="button" onClick={() => void start({ type: "listen" })}>
                 Speak
               </button>
+              <button
+                type="button"
+                onClick={() => void start({ type: "keep_listening", mode, asking })}
+              >
+                Keep listening
+              </button>
             </>
           )}
           <span role="status">{STATUS_TEXT[state.status]}</span>
         </div>
       </form>
+
+      {state.status === "always_listening" && (
+        <p className="hint">
+          Say “Computer, stop” to stop a task, or “Computer, goodbye” to finish. Your voice never
+          leaves this Mac. {state.hint}
+        </p>
+      )}
 
       <History steps={state.steps} working={state.status === "working"} />
 

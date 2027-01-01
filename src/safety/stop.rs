@@ -25,6 +25,12 @@ impl StopButton {
     pub fn is_pressed(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
+
+    pub async fn wait_until_pressed(&self) {
+        while !self.is_pressed() {
+            sleep(CHECK_EVERY).await;
+        }
+    }
 }
 
 /// Fails if the stop button was pressed, or the mouse was pushed into the top-left corner.

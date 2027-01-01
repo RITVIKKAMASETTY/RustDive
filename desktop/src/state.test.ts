@@ -62,3 +62,18 @@ test("a new task clears the last one but keeps the text", () => {
 
   expect(again).toEqual({ status: "working", goal: "Save", steps: [] });
 });
+
+test("keeps listening between spoken tasks", () => {
+  const loading = update(initialState, { type: "started", status: "loading" });
+  const busy = receive(loading, { type: "listening" }, { type: "task", data: "open Notes" });
+  expect(busy).toMatchObject({ status: "working", goal: "open Notes", steps: [] });
+
+  const ready = receive(busy, { type: "task_done", data: { good: true, text: "Opened" } });
+  expect(ready).toMatchObject({ status: "always_listening", result: { kind: "good" } });
+
+  const next = receive(ready, { type: "task", data: "close it" });
+  expect(next.result).toBeUndefined();
+
+  const stopping = update(next, { type: "stopping" });
+  expect(receive(stopping, { type: "listening" }).status).toBe("stopping");
+});

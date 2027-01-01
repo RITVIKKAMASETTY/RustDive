@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>RustDive listens when you press Speak, so you can say a task instead of typing it.</string>
+  <string>RustDive listens when you press Speak or Keep listening, so you can say a task instead of typing it.</string>
 </dict>
 </plist>

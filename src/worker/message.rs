@@ -20,6 +20,8 @@ pub enum Request {
     Run { goal: String, mode: Mode, asking: Asking },
     /// Records one spoken task and returns its text.
     Listen,
+    /// Keeps listening for "Computer, ..." and does one task after another.
+    KeepListening { mode: Mode, asking: Asking },
 }
 
 /// What the agent sends back.
@@ -28,6 +30,14 @@ pub enum Request {
 pub enum Message {
     Event(Event),
     Usage(String),
+    /// Ready for someone to say "Computer".
+    Listening,
+    /// Something to tell the user while listening.
+    Hint(String),
+    /// A spoken task is about to start.
+    Task(String),
+    /// A spoken task has ended, and listening goes on.
+    TaskDone { good: bool, text: String },
     // Exactly one of these comes last.
     Finished(String),
     Heard(String),
@@ -62,6 +72,10 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&Message::Event(Event::Skipped)).unwrap(),
             r#"{"type":"event","data":{"type":"skipped"}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Message::TaskDone { good: true, text: "Done".to_string() }).unwrap(),
+            r#"{"type":"task_done","data":{"good":true,"text":"Done"}}"#
         );
         assert_eq!(serde_json::to_string(&Message::Stopped).unwrap(), r#"{"type":"stopped"}"#);
     }

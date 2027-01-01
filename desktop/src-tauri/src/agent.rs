@@ -108,7 +108,18 @@ fn pass_on_messages(app: &AppHandle, stdout: ChildStdout) {
 
     for line in BufReader::new(stdout).lines().map_while(Result::ok) {
         match serde_json::from_str(&line) {
-            Ok(message @ (Message::Event(_) | Message::Usage(_))) => show(app, &message),
+            Ok(
+                message @ (Message::Event(_)
+                | Message::Usage(_)
+                | Message::Listening
+                | Message::Hint(_)
+                | Message::TaskDone { .. }),
+            ) => show(app, &message),
+            // The window stays hidden between spoken tasks, so the user's own app stays in front.
+            Ok(message @ Message::Task(_)) => {
+                app.hide().ok();
+                show(app, &message);
+            }
             // Keep the final message until the agent has really gone, so a new task can start.
             Ok(message) => last = Some(message),
             Err(_) => eprintln!("Unexpected line from the agent"),

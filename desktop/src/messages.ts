@@ -6,7 +6,8 @@ export type Asking = "never" | "once" | "every_step";
 
 export type Request =
   | { type: "run"; goal: string; mode: Mode; asking: Asking }
-  | { type: "listen" };
+  | { type: "listen" }
+  | { type: "keep_listening"; mode: Mode; asking: Asking };
 
 export type AgentEvent =
   | { type: "thinking"; data: { step: number; elements: number } }
@@ -24,6 +25,10 @@ export type AgentEvent =
 export type Message =
   | { type: "event"; data: AgentEvent }
   | { type: "usage"; data: string }
+  | { type: "listening" }
+  | { type: "hint"; data: string }
+  | { type: "task"; data: string }
+  | { type: "task_done"; data: { good: boolean; text: string } }
   | { type: "finished"; data: string }
   | { type: "heard"; data: string }
   | { type: "stopped" }

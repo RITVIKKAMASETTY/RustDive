@@ -68,6 +68,9 @@ npx tauri dev      # run while developing
 npx tauri build    # make target/release/bundle/macos/RustDive.app
 ```
 
+Choose **Keep listening** to give spoken tasks one after another. It needs the
+[speech model](#listening-all-the-time-optional).
+
 Enter your Groq key in the window. It's kept in the macOS Keychain.
 
 ## Command line
