@@ -6,7 +6,7 @@ use super::{
     task::Mode,
 };
 use crate::{
-    capture::{screenshot::Screenshot, settle::wait_until_still},
+    capture::{screenshot::Screenshot, settle::{wait_for_change, wait_until_still}},
     executor::{mouse, run::run_action},
     inference::{
         error::{GroqError, MAX_WAIT},
@@ -63,6 +63,8 @@ pub(crate) trait World {
     /// Waits for the app the AI was looking at to be in front again, now that the pop-up is gone.
     /// Fails if it's another app, because typing or clicking there could do anything.
     async fn return_to(&self, ui: &UiTree) -> Result<()>;
+    /// Waits until something happens in the window, but no longer than this.
+    async fn wait(&self, max_wait: Duration, ui: &UiTree) -> Result<()>;
     /// Waits until the screen has reacted to an action.
     async fn settle(&self) -> Result<()>;
 }
@@ -192,6 +194,10 @@ impl World for Mac<'_> {
             }
             sleep(Duration::from_millis(100)).await;
         }
+    }
+
+    async fn wait(&self, max_wait: Duration, ui: &UiTree) -> Result<()> {
+        self.unless_stopped(wait_for_change(ui.window, max_wait)).await?
     }
 
     async fn settle(&self) -> Result<()> {

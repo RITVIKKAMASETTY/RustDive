@@ -88,14 +88,16 @@ pub struct UiTree {
 impl UiTree {
     /// `screen` is the screen's width and height in mouse coordinates.
     pub fn read(screen: (f64, f64)) -> Result<Self> {
-        Ok(Self::read_app(&front_app()?, screen))
+        let mut tree = Self::read_app(&front_app()?, screen);
+        // Nobody can use these until the page is scrolled, so don't offer them.
+        let pid = tree.pid;
+        tree.elements.retain(|element| what_covers(pid, element.info.frame.centre()).is_none());
+
+        Ok(tree)
     }
 
     fn read_app(app: &AxElement, screen: (f64, f64)) -> Self {
-        let window = app
-            .element("AXFocusedWindow")
-            .or_else(|| app.element("AXMainWindow"))
-            .unwrap_or_else(|| app.clone());
+        let window = front_window(app);
 
         Self {
             app: app.text("AXTitle").unwrap_or_default(),
@@ -103,6 +105,25 @@ impl UiTree {
             window: window.frame(),
             elements: walk(window, screen),
         }
+    }
+
+    /// Fails if the keyboard would now reach something other than what the AI saw. A window can open,
+    /// or the cursor can move, in the seconds it takes to decide.
+    pub fn check_keyboard_target(&self) -> Result<()> {
+        let Some(pid) = self.pid else { return Ok(()) };
+
+        if front_window(&AxElement::app(pid)).frame() != self.window {
+            bail!("the window changed while I was deciding");
+        }
+        let text_box = self.elements.iter().find(|element| element.has_cursor);
+        // Only a clear no counts, because some apps don't say.
+        if let Some(handle) = text_box.and_then(|text_box| text_box.handle.as_ref())
+            && handle.flag("AXFocused") == Some(false)
+        {
+            bail!("the cursor moved while I was deciding");
+        }
+
+        Ok(())
     }
 
     /// Adds the app's menus, such as File and Edit, and the items of any that are open.
@@ -254,6 +275,12 @@ fn walk(window: AxElement, screen: (f64, f64)) -> Vec<LiveElement> {
     found
 }
 
+fn front_window(app: &AxElement) -> AxElement {
+    app.element("AXFocusedWindow")
+        .or_else(|| app.element("AXMainWindow"))
+        .unwrap_or_else(|| app.clone())
+}
+
 /// The name of another app's window, or the Dock, if it's on top of this place. macOS lists elements
 /// even when something covers them, and a click would hit whatever is on top.
 pub fn what_covers(pid: Option<i32>, point: (i32, i32)) -> Option<String> {
@@ -401,6 +428,17 @@ mod tests {
 
         println!("On top down the middle of the screen: {names:?}");
         assert!(names.iter().any(|name| *name == "Dock"), "the Dock may be hidden");
+    }
+
+    /// Changes nothing and prints nothing private.
+    #[test]
+    #[ignore]
+    fn a_window_nobody_touched_is_still_the_target() {
+        let started = Instant::now();
+        let tree = UiTree::read((1440.0, 900.0)).unwrap();
+        println!("{} elements in {:?}", tree.elements.len(), started.elapsed());
+
+        tree.check_keyboard_target().unwrap();
     }
 
     /// Web pages run in helper programs, so check that `owner` still leads back to the browser.

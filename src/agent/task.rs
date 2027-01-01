@@ -207,7 +207,13 @@ pub(crate) async fn run_loop(
         world.check_stop()?;
 
         // Act
-        match ready.and_then(|()| world.act(&action, &shot, &ui)) {
+        let result = match (ready, &action) {
+            (Err(error), _) => Err(error),
+            (Ok(()), Action::Wait { seconds }) => world.wait(Duration::from_secs(*seconds), &ui).await,
+            (Ok(()), _) => world.act(&action, &shot, &ui),
+        };
+        world.check_stop()?;
+        match result {
             Ok(()) => {
                 doubts.add(&action, &description, ui.is_typing_one_line());
                 history.add(format!("{description}: performed"));

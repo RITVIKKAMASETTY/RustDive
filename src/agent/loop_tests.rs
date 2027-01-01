@@ -86,6 +86,7 @@ pub(crate) struct PretendMac {
     app: &'static str,
     asked: Vec<Question>,
     done: Vec<Action>,
+    waited: Cell<Duration>,
     stopped: Cell<bool>,
 }
 
@@ -103,6 +104,7 @@ impl PretendMac {
             app: "TextEdit",
             asked: Vec::new(),
             done: Vec::new(),
+            waited: Cell::default(),
             stopped: Cell::new(false),
         }
     }
@@ -164,6 +166,12 @@ impl World for PretendMac {
         if self.switched {
             bail!("Mail is in front now");
         }
+
+        Ok(())
+    }
+
+    async fn wait(&self, max_wait: Duration, _: &UiTree) -> Result<()> {
+        self.waited.set(self.waited.get() + max_wait);
 
         Ok(())
     }
@@ -276,6 +284,17 @@ async fn asks_when_it_seems_stuck() {
     run(&Script::new(&[TYPE, TYPE, TYPE, TYPE, TYPE, ENTER, DONE]), &mut mac).await.0.unwrap();
 
     assert!(matches!(&mac.asked[1..], [Question::Action(text)] if text.contains("2 times in a row")));
+}
+
+#[tokio::test]
+async fn waiting_touches_nothing() {
+    let wait = r#"{"type": "wait", "seconds": 4}"#;
+    let mut mac = PretendMac::new(|| Answer::Allow);
+
+    run(&Script::new(&[wait, DONE]), &mut mac).await.0.unwrap();
+
+    assert_eq!(mac.waited.get(), Duration::from_secs(4));
+    assert!(mac.done.is_empty() && mac.asked.is_empty());
 }
 
 #[tokio::test]

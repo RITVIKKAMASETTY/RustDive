@@ -10,7 +10,6 @@ use crate::{
 };
 use anyhow::{Result, bail};
 use enigo::{Enigo, Key};
-use std::{thread, time::Duration};
 
 /// Carries out one action. `shot` and `ui` are what the AI was looking at.
 pub fn run_action(
@@ -20,6 +19,9 @@ pub fn run_action(
     ui: &UiTree,
 ) -> Result<()> {
     validate(action)?;
+    if uses_keyboard(action) {
+        ui.check_keyboard_target()?;
+    }
 
     match action {
         Action::ClickElement { id } => {
@@ -67,12 +69,13 @@ pub fn run_action(
             ShortcutName::Find => keyboard::command(enigo, 'f'),
         },
         Action::Scroll { amount } => mouse::scroll_vertical(enigo, *amount),
-        Action::Wait { seconds } => {
-            thread::sleep(Duration::from_secs(*seconds));
-            Ok(())
-        }
-        Action::Done { .. } => Ok(()),
+        // These don't touch anything, so the loop takes care of them.
+        Action::Wait { .. } | Action::Done { .. } => Ok(()),
     }
+}
+
+fn uses_keyboard(action: &Action) -> bool {
+    matches!(action, Action::TypeText { .. } | Action::PressKey { .. } | Action::Shortcut { .. })
 }
 
 /// Turns a position from the AI into one for the mouse, if the same thing is still there.
