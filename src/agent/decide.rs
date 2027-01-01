@@ -32,6 +32,7 @@ Rules:
 - Element numbers change every step, so only use numbers from the current list.
 - x and y are on a 0-1000 grid: 0,0 is the top-left of the image and 1000,1000 the bottom-right.
 - Click a text field before typing into it, unless it already "has the cursor". Text must be a single line; use press_key for enter.
+- Typing an address or a search only fills in the box. Press enter after it, or nothing happens.
 - The new shortcut makes a new document or window in the front app.
 - Use open_app to open or switch to an app.
 - Clicking a MenuBarItem opens that menu, and its items are in the list on the next step. Shortcuts
@@ -57,7 +58,7 @@ pub async fn decide(
     patience: Patience<'_>,
 ) -> Result<Decision> {
     let prompt = format!(
-        "Goal: {goal}\n\nSo far:\n{history}\n\nFront app: {}\nElements:\n{}\n\nWhat is the next action?",
+        "Goal: {goal}\n\nSo far, already performed:\n{history}\n\nFront app: {}\nElements:\n{}\n\nWhat is the next action, if the goal needs anything more than what was already performed?",
         ui.app,
         ui.to_prompt_for(goal)
     );

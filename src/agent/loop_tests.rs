@@ -80,6 +80,8 @@ pub(crate) struct PretendMac {
     looks: u32,
     /// The user moves the mouse after every action.
     moves_mouse: bool,
+    /// The kind of box the cursor is in.
+    text_box: &'static str,
     /// The app in front.
     app: &'static str,
     asked: Vec<Question>,
@@ -97,6 +99,7 @@ impl PretendMac {
             bad_looks: 0..0,
             looks: 0,
             moves_mouse: false,
+            text_box: "AXTextArea",
             app: "TextEdit",
             asked: Vec::new(),
             done: Vec::new(),
@@ -114,7 +117,7 @@ impl World for PretendMac {
         let brightness = self.done.len() as u8 * 10;
         let image = RgbaImage::from_pixel(320, 200, Rgba([brightness; 4]));
 
-        Ok((Screenshot { image, scale: 1.0 }, UiTree::pretend_typing(self.app, "")))
+        Ok((Screenshot { image, scale: 1.0 }, UiTree::pretend_typing(self.app, self.text_box, "")))
     }
 
     async fn ask(&mut self, question: &Question) -> Result<Answer> {
@@ -201,6 +204,7 @@ async fn a_suggestion_says_what_would_happen() {
 
 const TYPE: &str = r#"{"type": "type_text", "text": "hello"}"#;
 const ENTER: &str = r#"{"type": "press_key", "key": "enter"}"#;
+const SCROLL: &str = r#"{"type": "scroll", "amount": 5}"#;
 const DONE: &str = r#"{"type": "done", "summary": "Said hello"}"#;
 
 #[tokio::test]
@@ -268,9 +272,22 @@ async fn pauses_when_the_user_moves_the_mouse() {
 async fn asks_when_it_seems_stuck() {
     let mut mac = PretendMac::new(|| Answer::Allow);
 
-    run(&Script::new(&[TYPE, TYPE, TYPE, DONE]), &mut mac).await.0.unwrap();
+    // Each repeat is questioned first, and the AI insists.
+    run(&Script::new(&[TYPE, TYPE, TYPE, TYPE, TYPE, ENTER, DONE]), &mut mac).await.0.unwrap();
 
     assert!(matches!(&mac.asked[1..], [Question::Action(text)] if text.contains("2 times in a row")));
+}
+
+#[tokio::test]
+async fn questions_finishing_before_enter() {
+    let brain = Script::new(&[TYPE, DONE, ENTER, DONE]);
+    let mut mac = PretendMac::new(|| Answer::Allow);
+    mac.text_box = "AXTextField";
+
+    let (result, events) = run(&brain, &mut mac).await;
+
+    assert!(result.is_ok() && mac.done.len() == 2);
+    assert!(events.iter().any(|event| matches!(event, Event::Rejected(why) if why.contains("Enter"))));
 }
 
 #[tokio::test]
@@ -436,7 +453,7 @@ async fn gives_up_when_nothing_works() {
 #[tokio::test]
 async fn never_goes_on_forever() {
     let mut mac = PretendMac::new(|| Answer::Allow);
-    let (result, _) = run(&Script::new(&[ENTER; 50]), &mut mac).await;
+    let (result, _) = run(&Script::new(&[SCROLL; 50]), &mut mac).await;
 
     assert!(result.unwrap_err().to_string().contains("15 steps"));
     assert_eq!(mac.done.len(), 15);

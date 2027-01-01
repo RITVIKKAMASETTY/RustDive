@@ -232,7 +232,7 @@ mod tests {
         assert!(in_app("Finder", "AXButton", "Documents", paste.clone()).is_some());
 
         let shot = Screenshot { image: RgbaImage::new(10, 10), scale: 1.0 };
-        assert_eq!(risk(&paste, &shot, &UiTree::pretend_typing("TextEdit", "")), None);
+        assert_eq!(risk(&paste, &shot, &UiTree::pretend_typing("TextEdit", "AXTextArea", "")), None);
     }
 
     #[test]
@@ -249,7 +249,7 @@ mod tests {
     fn never_types_a_password_unasked() {
         let typing_in = |app, value| {
             let shot = Screenshot { image: RgbaImage::new(10, 10), scale: 1.0 };
-            risk(&Action::TypeText { text: "e".to_string() }, &shot, &UiTree::pretend_typing(app, value))
+            risk(&Action::TypeText { text: "e".to_string() }, &shot, &UiTree::pretend_typing(app, "AXTextField", value))
         };
 
         assert!(typing_in("Safari", HIDDEN_PASSWORD).is_some());

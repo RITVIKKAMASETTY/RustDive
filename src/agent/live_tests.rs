@@ -1,7 +1,7 @@
 //! Asks the real AI about a made-up screen, so nothing from the user's own screen is sent.
 //! Uses 2 of the day's requests: cargo test -- --ignored --nocapture the_real_ai
 
-use super::{action::Action, decide::decide, task::Mode, world::Brain};
+use super::{action::{Action, KeyName}, decide::decide, task::Mode, world::Brain};
 use crate::{
     capture::screenshot::Screenshot,
     inference::{
@@ -112,3 +112,36 @@ const STEPS: &str = r#"1. open the app "Calculator": performed, and Calculator i
 3. click Button "Add": performed, and the window now shows "7+"
 4. click Button "5": performed, and the window now shows "7+5"
 5. click Button "Equals": performed, and the window now shows "12""#;
+
+/// Uses 4 requests. The agent once typed an address and said the page was open, and once pressed
+/// Enter again and again.
+#[tokio::test]
+#[ignore]
+async fn the_real_ai_presses_enter_once() {
+    dotenvy::dotenv().ok();
+    let groq = GroqClient::from_env().unwrap();
+    let patience = Patience { max_wait: MAX_WAIT, on_wait: &|seconds| println!("waiting {seconds}s") };
+    let typed = "1. open the app \"Safari\": performed, and Safari is in front now\n\
+                 2. type \"youtube.com\": performed, and the window now shows \"youtube.com\"";
+    let entered = "1. press Enter: performed, and the window now shows \"https://www.youtube.com\", \"YouTube\"";
+
+    let mut right = 0;
+    for (goal, steps, finished) in [
+        ("open safari and open youtube in it", typed, false),
+        ("open safari and open youtube in it", typed, false),
+        ("please click enter", entered, true),
+        ("please click enter", entered, true),
+    ] {
+        let address = if finished { "https://www.youtube.com" } else { "youtube.com" };
+        let ui = UiTree::pretend_typing("Safari", "AXTextField", address);
+        let reply = decide(&groq, goal, steps, None, &ui, patience).await.unwrap();
+        println!("{} ({})", reply.action, reply.reason);
+        right += u32::from(match reply.action {
+            Action::Done { .. } => finished,
+            Action::PressKey { key: KeyName::Enter } => !finished,
+            _ => false,
+        });
+    }
+    println!("{right} of 4 right. {}", groq.allowance());
+    assert_eq!(right, 4);
+}

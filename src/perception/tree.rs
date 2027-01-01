@@ -145,6 +145,11 @@ impl UiTree {
         self.elements.iter().any(|element| element.has_cursor)
     }
 
+    /// Whether typing would go into a box for a single line, such as an address bar.
+    pub fn is_typing_one_line(&self) -> bool {
+        self.elements.iter().any(|element| element.has_cursor && element.info.role != "AXTextArea")
+    }
+
     pub fn is_typing_a_password(&self) -> bool {
         self.elements.iter().any(|element| element.has_cursor && element.info.value == HIDDEN_PASSWORD)
     }
@@ -161,9 +166,9 @@ impl UiTree {
 
     /// A window with one text box that has the cursor.
     #[cfg(test)]
-    pub fn pretend_typing(app: &str, value: &str) -> Self {
+    pub fn pretend_typing(app: &str, role: &str, value: &str) -> Self {
         let field = UiElement {
-            role: "AXTextField".to_string(),
+            role: role.to_string(),
             label: String::new(),
             value: value.to_string(),
             frame: Frame { x: 0.0, y: 0.0, width: 100.0, height: 20.0 },
