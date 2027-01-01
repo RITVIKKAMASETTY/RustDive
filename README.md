@@ -68,6 +68,16 @@ npx tauri dev      # run while developing
 npx tauri build    # make target/release/bundle/macos/RustDive.app
 ```
 
+To make an installer, `target/release/RustDive.dmg`:
+
+```bash
+./scripts/make-installer.sh
+```
+
+It isn't signed with an Apple developer account, so another Mac refuses to open it until you allow it in
+System Settings → Privacy & Security. After installing a new build, you may need to allow the
+permissions again. The optional models aren't included: a build only finds them in the folder it was made in.
+
 Choose **Keep listening** to give spoken tasks one after another. It needs the
 [speech model](#listening-all-the-time-optional).
 
