@@ -88,19 +88,21 @@ pub struct UiTree {
 impl UiTree {
     /// `screen` is the screen's width and height in mouse coordinates.
     pub fn read(screen: (f64, f64)) -> Result<Self> {
-        let app = front_app()?;
+        Ok(Self::read_app(&front_app()?, screen))
+    }
 
+    fn read_app(app: &AxElement, screen: (f64, f64)) -> Self {
         let window = app
             .element("AXFocusedWindow")
             .or_else(|| app.element("AXMainWindow"))
             .unwrap_or_else(|| app.clone());
 
-        Ok(Self {
+        Self {
             app: app.text("AXTitle").unwrap_or_default(),
             pid: app.pid(),
             window: window.frame(),
             elements: walk(window, screen),
-        })
+        }
     }
 
     /// Adds the app's menus, such as File and Edit, and the items of any that are open.
@@ -252,6 +254,18 @@ fn walk(window: AxElement, screen: (f64, f64)) -> Vec<LiveElement> {
     found
 }
 
+/// The name of another app's window, or the Dock, if it's on top of this place. macOS lists elements
+/// even when something covers them, and a click would hit whatever is on top.
+pub fn what_covers(pid: Option<i32>, point: (i32, i32)) -> Option<String> {
+    // If either is unknown, there's nothing to compare.
+    let owner = AxElement::at(point)?.owner()?;
+    if pid? == owner.pid()? {
+        return None;
+    }
+
+    Some(owner.text("AXTitle").filter(|name| !name.is_empty()).unwrap_or_else(|| "another app".to_string()))
+}
+
 /// Adds a menu, or an item in one. Goes deeper only into the part that's open.
 fn read_menu(handle: AxElement, screen: (f64, f64), items: &mut Vec<LiveElement>) {
     if items.len() >= MAX_MENU_ITEMS || handle.flag("AXEnabled") == Some(false) {
@@ -376,6 +390,41 @@ mod tests {
 
         println!("{} menus in {:?}", tree.elements.len(), started.elapsed());
         assert!(!tree.elements.is_empty() && tree.count_in_window() == 0);
+    }
+
+    /// Only prints the names of apps: cargo test -- --ignored --nocapture sees_the_dock
+    #[test]
+    #[ignore]
+    fn sees_the_dock_on_top() {
+        let covers: Vec<_> = (0..90).map(|row| what_covers(Some(0), (720, row * 10))).collect();
+        let names: std::collections::BTreeSet<_> = covers.iter().flatten().collect();
+
+        println!("On top down the middle of the screen: {names:?}");
+        assert!(names.iter().any(|name| *name == "Dock"), "the Dock may be hidden");
+    }
+
+    /// Web pages run in helper programs, so check that `owner` still leads back to the browser.
+    /// Only prints numbers: APP_PID=123 cargo test -- --ignored --nocapture every_element_has
+    #[test]
+    #[ignore]
+    fn every_element_has_the_right_owner() {
+        let pid = std::env::var("APP_PID").unwrap().parse().unwrap();
+        let tree = UiTree::read_app(&AxElement::app(pid), (10_000.0, 10_000.0));
+        let started = Instant::now();
+        let handles: Vec<_> = tree.elements.iter().filter_map(|element| element.handle.as_ref()).collect();
+
+        let own = handles.iter().filter(|handle| handle.pid() == Some(pid)).count();
+        let owners: Vec<_> = handles.iter().map(|handle| handle.owner().and_then(|app| app.pid())).collect();
+        let right = owners.iter().filter(|owner| **owner == Some(pid)).count();
+        let unknown = owners.iter().filter(|owner| owner.is_none()).count();
+        let links = tree.known().iter().filter(|element| element.role == "AXLink").count();
+
+        println!(
+            "{} elements, {links} links: {own} in the app itself, owner right for {right}, unknown {unknown}, {:?}",
+            handles.len(),
+            started.elapsed()
+        );
+        assert_eq!(right + unknown, handles.len());
     }
 
     /// Reads the real front window, so it only runs when asked for:

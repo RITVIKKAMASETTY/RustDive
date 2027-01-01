@@ -10,6 +10,9 @@ use std::ptr::{self, NonNull};
 /// How long to wait for an app that isn't responding.
 const TIMEOUT_SECONDS: f32 = 0.5;
 
+/// Far deeper than any real window.
+const MAX_PARENTS: usize = 100;
+
 /// A live link to something on the screen, owned by another app.
 #[derive(Clone)]
 pub struct AxElement(CFRetained<AXUIElement>);
@@ -23,6 +26,36 @@ impl AxElement {
     pub fn whole_system() -> Self {
         // SAFETY: takes no arguments and always returns an element.
         Self::with_timeout(unsafe { AXUIElement::new_system_wide() })
+    }
+
+    /// What a click at this point would hit, in mouse coordinates.
+    pub fn at((x, y): (i32, i32)) -> Option<Self> {
+        let mut found: *const AXUIElement = ptr::null();
+
+        // SAFETY: `found` is a valid place for macOS to write the result.
+        let error = unsafe {
+            Self::whole_system().0.copy_element_at_position(x as f32, y as f32, NonNull::from(&mut found))
+        };
+        if error != AXError::Success {
+            return None;
+        }
+
+        // SAFETY: on success macOS gives us an element that we must release, which CFRetained does.
+        NonNull::new(found.cast_mut()).map(|found| Self::with_timeout(unsafe { CFRetained::from_raw(found) }))
+    }
+
+    /// The app this belongs to. Parts of a web page can come from a helper program, so this goes up
+    /// through the parents instead of asking for the element's own program.
+    pub fn owner(&self) -> Option<Self> {
+        let mut element = self.clone();
+        for _ in 0..MAX_PARENTS {
+            if element.text("AXRole").as_deref() == Some("AXApplication") {
+                return Some(element);
+            }
+            element = element.element("AXParent")?;
+        }
+
+        None
     }
 
     fn with_timeout(element: CFRetained<AXUIElement>) -> Self {

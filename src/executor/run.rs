@@ -5,7 +5,7 @@ use crate::{
         diff::{Change, compare},
         screenshot::{Screenshot, capture_screen},
     },
-    perception::{element::Frame, tree::UiTree},
+    perception::{element::Frame, tree::{UiTree, what_covers}},
     safety::validate::validate,
 };
 use anyhow::{Result, bail};
@@ -32,6 +32,12 @@ pub fn run_action(
             }
 
             let (x, y) = element.current_centre()?;
+            // Text from the picture was visible, so nothing covers that.
+            if !element.is_from_picture()
+                && let Some(app) = what_covers(ui.pid, (x, y))
+            {
+                bail!("{app} covers it, so scroll or move something first");
+            }
             mouse::click(enigo, x, y)
         }
         Action::OpenApp { name } => app::open_app(name),

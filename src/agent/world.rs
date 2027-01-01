@@ -12,7 +12,7 @@ use crate::{
         error::{GroqError, MAX_WAIT},
         groq::{GroqClient, Patience},
     },
-    perception::{front_app::front_app, tree::UiTree},
+    perception::{ax::AxElement, front_app::front_app, tree::UiTree},
     safety::{
         confirm::{self, Answer, Question},
         stop::{StopButton, check_emergency_stop, unless_stopped},
@@ -114,6 +114,8 @@ pub(crate) struct Mac<'a> {
     observer: Observer,
     stop: &'a StopButton,
     mouse_was_at: Option<(i32, i32)>,
+    /// A pop-up has just closed, and macOS doesn't always go back to the right app.
+    just_asked: bool,
 }
 
 impl<'a> Mac<'a> {
@@ -123,12 +125,14 @@ impl<'a> Mac<'a> {
             observer: Observer::default(),
             stop,
             mouse_was_at: None,
+            just_asked: false,
         })
     }
 }
 
 impl World for Mac<'_> {
     fn look(&mut self) -> Result<(Screenshot, UiTree)> {
+        self.just_asked = false;
         self.observer.look()
     }
 
@@ -136,11 +140,13 @@ impl World for Mac<'_> {
         let answer = self.unless_stopped(confirm::ask(question)).await?;
         // They needed the mouse to answer.
         self.mouse_was_at = mouse::position(&self.enigo).ok();
+        self.just_asked = true;
 
         answer
     }
 
     fn act(&mut self, action: &Action, shot: &Screenshot, ui: &UiTree) -> Result<()> {
+        self.just_asked = false;
         let result = run_action(&mut self.enigo, action, shot, ui);
         self.mouse_was_at = mouse::position(&self.enigo).ok();
 
@@ -175,6 +181,10 @@ impl World for Mac<'_> {
             let front = front_app()?;
             if front.pid() == Some(pid) {
                 return Ok(());
+            }
+            // Only after our own pop-up. Otherwise the user chose to switch, so leave them alone.
+            if self.just_asked {
+                AxElement::app(pid).set_flag("AXFrontmost", true);
             }
             if started.elapsed() > MAX_RETURN {
                 let name = front.text("AXTitle").unwrap_or_default();
