@@ -24,7 +24,7 @@ look → decide → check → act → repeat
 
 ## Set up
 
-You need a Mac, [Rust](https://rustup.rs), Node.js and a [Groq API key](https://console.groq.com/keys).
+You need a Mac with macOS 13 or later, [Rust](https://rustup.rs), Node.js and a [Groq API key](https://console.groq.com/keys).
 
 Allow these in System Settings → Privacy & Security, then reopen the app:
 
